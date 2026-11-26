@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# cljsh launcher: runs cljsh.main under bb with this checkout's src.
+here="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
+exec bb -cp "$here/src" -m cljsh.main "$@"

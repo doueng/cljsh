@@ -1,0 +1,427 @@
+(ns cljsh.exec
+  "Runs parsed command lines. Programs start through libc (cljsh.posix) in
+  one process group per pipeline; program-to-program joints are kernel pipes;
+  a Clojure stage reads a program as lazy lines and feeds one from a writer
+  thread. A pipeline whose last stage is a program owns the terminal while it
+  runs, so Ctrl+C and Ctrl+Z reach only it."
+  (:require [babashka.fs :as fs]
+            [clojure.edn :as edn]
+            [clojure.string :as str]
+            [cljsh.parse :as parse]
+            [cljsh.posix :as px]
+            [cljsh.state :as st]
+            [cljsh.value :as value])
+  (:import [java.io FileInputStream FileOutputStream]))
+
+;; ------------------------------------------------------------ evaluation
+
+(defn eval-form
+  "Evaluates form in the user namespace."
+  [form]
+  (binding [*ns* (the-ns 'user)] (eval form)))
+
+(defn stage-fn
+  "The function a parenthesised stage applies to its input: a fn literal is
+  called with it, any other form gets it threaded last, as ->> does."
+  [form]
+  (if (and (seq? form) ('#{fn* fn clojure.core/fn} (first form)))
+    (eval-form form)
+    (eval-form (list 'fn '[cljsh-input] (if (seq? form)
+                                         (concat form '(cljsh-input))
+                                         (list form 'cljsh-input))))))
+
+;; ------------------------------------------------------------ word expansion
+
+(defn- glob-quote [s] (str/replace s #"([*?\[\]{}\\])" "\\\\$1"))
+
+(defn- clj-words [v]
+  (cond (nil? v) []
+        (string? v) [v]
+        (keyword? v) [(name v)]
+        (map? v) [(value/value->string v)]
+        (or (sequential? v) (seq? v) (set? v)) (mapv #(if (keyword? %) (name %) (str %)) v)
+        :else [(str v)]))
+
+(defn expand-glob
+  "Matches pattern against the file system from the working directory.
+  Returns the sorted matches, or throws when nothing matches, as fish does."
+  [pattern]
+  (let [abs? (str/starts-with? pattern "/")
+        segs (str/split pattern #"/")
+        [fixed globbed] (split-with #(not (re-find #"(?<!\\)[*?\[]" %)) segs)
+        root-str (str/join "/" fixed)
+        root (cond (and abs? (= root-str "")) "/"
+                   (= root-str "") @st/cwd
+                   abs? root-str
+                   :else (st/resolve-path root-str))
+        hits (when (fs/directory? root)
+               (fs/glob root (str/join "/" globbed) {:hidden (str/starts-with? (last segs) ".")}))
+        rel (fn [p] (let [r (str (fs/relativize root p))]
+                      (if (= root-str "") (if abs? (str "/" r) r) (str root-str "/" r))))]
+    (if (seq hits)
+      (sort (map rel hits))
+      (throw (ex-info (str "no matches for " pattern) {:pattern pattern})))))
+
+(defn expand-word
+  "Expands one word (a vector of parts) into a vector of strings."
+  [parts]
+  (if (and (= 1 (count parts)) (:clj (first parts)))
+    (clj-words (eval-form (:clj (first parts))))
+    (let [glob? (some :glob parts)
+          text (apply str (for [p parts]
+                            (cond (:lit p) (if glob? (glob-quote (:lit p)) (:lit p))
+                                  (:q p) (if glob? (glob-quote (:q p)) (:q p))
+                                  (:glob p) (:glob p)
+                                  (:tilde p) (st/home)
+                                  (:var p) (let [v (if (= "?" (:var p)) (str @st/last-exit) (get @st/env (:var p) ""))]
+                                             (if glob? (glob-quote v) v))
+                                  (:clj p) (let [ws (clj-words (eval-form (:clj p)))]
+                                             (str/join " " ws)))))]
+      (if glob? (vec (expand-glob text)) [text]))))
+
+(defn expand-words [words] (into [] (mapcat expand-word) words))
+
+;; ------------------------------------------------------------ command lookup
+
+(defonce ^:private path-cache (atom {}))
+
+(defn which
+  "Absolute path of an executable named cmd on PATH, or nil."
+  [cmd]
+  (if (str/includes? cmd "/")
+    (let [p (st/resolve-path cmd)] (when (and (fs/executable? p) (not (fs/directory? p))) p))
+    (let [path (get @st/env "PATH" "")
+          k [path cmd]]
+      (if-let [hit (find @path-cache k)]
+        (val hit)
+        (let [r (some (fn [d] (let [f (str d "/" cmd)]
+                                (when (and (fs/executable? f) (not (fs/directory? f))) f)))
+                      (str/split path #":"))]
+          (swap! path-cache assoc k r)
+          r)))))
+
+(defn clear-path-cache! [] (reset! path-cache {}))
+
+(def shell-builtins
+  "Commands that must run inside the shell itself."
+  #{"cd" "exit" "jobs" "fg" "bg" "export" "unset" "pwd" "source" "alias" "history" "nrepl"})
+
+(defn- read-arg
+  "An argument for a Clojure function stage: a number, keyword or boolean
+  as itself, anything else as a string."
+  [s]
+  (if (re-matches #"-?\d+(\.\d+)?|:[\w.*+!?/<>=-]+|true|false|nil" s)
+    (edn/read-string s)
+    s))
+
+(defn resolve-command
+  "What a command word runs: {:kind :shell|:command|:external|:clj-fn :name ...}.
+  Order: ^name forces the program; shell built-ins; data commands; programs
+  on PATH; a Clojure function in the user namespace."
+  [name]
+  (cond
+    (str/starts-with? name "^") (let [n (subs name 1)] {:kind :external :name n :path (which n)})
+    (shell-builtins name) {:kind :shell :name name}
+    (contains? @st/commands name) {:kind :command :name name :sym (get @st/commands name)}
+    :else (if-let [p (which name)]
+            {:kind :external :name name :path p}
+            (let [v (try (ns-resolve (the-ns 'user) (symbol name)) (catch Exception _ nil))]
+              (if (and v (fn? @v))
+                {:kind :clj-fn :name name :var v}
+                {:kind :unknown :name name})))))
+
+(defn command-fn [{:keys [sym]}]
+  (if (symbol? sym)
+    (or (requiring-resolve sym) (throw (ex-info (str "cannot load " sym) {})))
+    sym))
+
+;; ------------------------------------------------------------ jobs
+
+(defn- next-job-id [] (inc (or (last (keys @st/jobs)) 0)))
+
+(defn- give-tty! [pgid]
+  (when-let [t @st/tty] (px/tcsetpgrp t pgid)))
+
+(defn take-tty! []
+  (when-let [t @st/tty] (px/tcsetpgrp t @st/shell-pgid)))
+
+(defn wait-job!
+  "Waits for the job's live processes in the foreground. Returns the job,
+  :stopped when one stopped (Ctrl+Z), else :done with :exit of its last process."
+  [job]
+  (loop [job job]
+    (let [live (remove (:codes job) (:pids job))]
+      (if (empty? live)
+        (assoc job :state :done :exit (get (:codes job) (last (:pids job)) 0))
+        (let [r (px/waitpid (first live) px/WUNTRACED)]
+          (case (:state r)
+            :stopped (assoc job :state :stopped)
+            (:exited :signaled) (recur (assoc-in job [:codes (first live)] (:code r)))
+            :gone (recur (assoc-in job [:codes (first live)] 0))
+            (recur job)))))))
+
+(defn- job-line [job] (str "[" (:id job) "] " (name (:state job)) "  " (:cmd job)))
+
+(defn foreground!
+  "Runs job in the foreground until it ends or stops; updates the job table.
+  Returns the exit code (148 when stopped, like bash's 128 + SIGTSTP)."
+  [job]
+  (give-tty! (:pgid job))
+  (let [job (wait-job! job)]
+    (take-tty!)
+    (if (= :stopped (:state job))
+      (let [id (or (:id job) (next-job-id))
+            job (assoc job :id id)]
+        (swap! st/jobs assoc id job)
+        (binding [*out* *err*] (println) (println (job-line job)))
+        148)
+      (do (when (:id job) (swap! st/jobs dissoc (:id job)))
+          (:exit job)))))
+
+(defn reap-jobs!
+  "Checks background jobs without blocking. Returns lines to report for
+  jobs that ended or stopped."
+  []
+  (vec
+   (for [[id job] @st/jobs
+         :when (= :running (:state job))
+         :let [job (reduce (fn [job pid]
+                             (if (contains? (:codes job) pid)
+                               job
+                               (let [r (px/waitpid pid (bit-or px/WNOHANG px/WUNTRACED))]
+                                 (case (:state r)
+                                   (:exited :signaled) (assoc-in job [:codes pid] (:code r))
+                                   :gone (assoc-in job [:codes pid] 0)
+                                   :stopped (assoc job :state :stopped)
+                                   job))))
+                           job (:pids job))
+               job (if (every? (:codes job) (:pids job)) (assoc job :state :done) job)]
+         :when (not= :running (:state job))]
+     (do (if (= :done (:state job)) (swap! st/jobs dissoc id) (swap! st/jobs assoc id job))
+         (job-line job)))))
+
+(defn- find-job [args]
+  (let [id (some-> (first args) (str/replace #"^%" "") parse-long)]
+    (or (if id (get @st/jobs id) (val (or (last @st/jobs) [nil nil])))
+        (throw (ex-info (str "no such job" (when id (str " " id))) {})))))
+
+(defn fg! [args]
+  (let [job (find-job args)]
+    (binding [*out* *err*] (println (:cmd job)))
+    (give-tty! (:pgid job))
+    (px/kill (- (:pgid job)) px/SIGCONT)
+    (foreground! (assoc job :state :running))))
+
+(defn bg! [args]
+  (let [job (assoc (find-job args) :state :running)]
+    (px/kill (- (:pgid job)) px/SIGCONT)
+    (swap! st/jobs assoc (:id job) job)
+    (binding [*out* *err*] (println (job-line job)))
+    0))
+
+;; ------------------------------------------------------------ pipelines
+
+(defn- fd-stream [fd] (let [s (FileInputStream. (str "/proc/self/fd/" fd))] (px/close fd) s))
+(defn- fd-out [fd] (let [s (FileOutputStream. (str "/proc/self/fd/" fd))] (px/close fd) s))
+
+(defn- redirect-opens [redirs]
+  (vec (for [{:keys [fd op target]} redirs :when (not= op :dup)]
+         (let [[path & more] (expand-word target)]
+           (when more (throw (ex-info "redirection target expands to several words" {:words (cons path more)})))
+           [fd (st/resolve-path path)
+            (case op :< px/O_RDONLY :> (bit-or px/O_WRONLY px/O_CREAT px/O_TRUNC) :>> (bit-or px/O_WRONLY px/O_CREAT px/O_APPEND))
+            0644]))))
+
+(defn- redirect-dups [redirs]
+  (vec (for [{:keys [fd op target]} redirs :when (= op :dup)] [target fd])))
+
+(defn- writer-thread [v fd]
+  (let [out (fd-out fd)]
+    (doto (Thread. #(value/write-value! v out)) (.setDaemon true) (.start))))
+
+(defn- source-value
+  "The input value of a Clojure stage given the previous stage's output."
+  [src]
+  (case (:kind src)
+    nil nil
+    :value (:value src)
+    :fd (value/reader-lines (value/stream-reader (fd-stream (:fd src))) (:on-end src))))
+
+(defn- program-failed! [job-atom]
+  (let [job (wait-job! @job-atom)]
+    (reset! job-atom job)
+    (let [code (:exit job)]
+      (when-not (or (zero? code) (= code (+ 128 px/SIGPIPE)))
+        (throw (ex-info (str (:cmd job) ": exited with " code) {:cmd (:cmd job) :exit code}))))))
+
+(declare run-shell-builtin)
+
+(defn- classify-stage
+  "Expands a :cmd stage and decides how it runs."
+  [stage]
+  (if (= :clj (:op stage))
+    {:run :clj :f (stage-fn (:form stage)) :form (:form stage) :redirs (vec (:redirs stage))}
+    (let [argv (expand-words (:words stage))
+          assigns (into {} (for [[k w] (:assigns stage)] [k (str/join " " (expand-word w))]))
+          alias (get @st/aliases (first argv))
+          [argv extra-redirs] (if alias
+                                (let [a (-> (parse/parse alias) :items first :pipeline :stages first)]
+                                  [(into (expand-words (:words a)) (rest argv)) (:redirs a)])
+                                [argv nil])
+          redirs (into (vec extra-redirs) (:redirs stage))]
+      (if (empty? argv)
+        (do (swap! st/env merge assigns) {:run :noop})
+        (let [r (resolve-command (first argv))]
+          (case (:kind r)
+            :external {:run :ext :argv (into [(or (:path r) (:name r))] (rest argv)) :env assigns :redirs redirs}
+            :shell {:run :shell :argv argv :redirs redirs}
+            :command (let [f (command-fn r)]
+                       {:run :clj :redirs redirs :f (fn [in] (if (some? in) (apply f (concat (rest argv) [in])) (apply f (rest argv))))})
+            :clj-fn (let [f @(:var r) args (map read-arg (rest argv))]
+                      {:run :clj :redirs redirs :f (fn [in] (if (some? in) (apply f (concat args [in])) (apply f args)))})
+            :unknown (throw (ex-info (str (first argv) ": command not found") {:cmd (first argv) :exit 127}))))))))
+
+(defn- file-lines [path]
+  (value/reader-lines (value/stream-reader (FileInputStream. ^String (st/resolve-path path))) (fn [])))
+
+(defn run-pipeline
+  "Runs one pipeline. mode :interactive lets a trailing program write to the
+  terminal; :capture collects stdout of a trailing program as a string.
+  Returns {:exit n} for a trailing program, {:value v :exit 0 :cleanup f}
+  for a trailing Clojure stage (call cleanup after using v)."
+  [{:keys [stages]} {:keys [mode bg? cmd]}]
+  (let [plan (mapv classify-stage stages)
+        n (count plan)
+        pgid (atom nil)
+        job (atom {:pids [] :codes {} :cmd cmd :state :running})
+        to-close (atom [])
+        last-ext? (= :ext (:run (peek plan)))
+        fg-tty (when (and last-ext? (not bg?) (= mode :interactive)) @st/tty)]
+    (loop [i 0 src nil]
+      (if (= i n)
+        ;; done launching
+        (cond
+          (= :ext (:run (peek plan)))
+          (let [jobv (assoc @job :pgid @pgid)]
+            (cond
+              bg? (let [id (next-job-id)]
+                    (swap! st/jobs assoc id (assoc jobv :id id))
+                    (binding [*out* *err*] (println (str "[" id "] " (:pgid jobv))))
+                    {:exit 0})
+              (= mode :capture) (let [out (slurp (fd-stream (:fd src)))]
+                                  {:exit (:exit (wait-job! jobv)) :out out})
+              fg-tty {:exit (foreground! jobv)}
+              :else {:exit (:exit (wait-job! jobv))}))
+          :else
+          {:exit (or (:exit src) 0) :value (:value src)
+           :cleanup (fn []
+                      (doseq [pid (:pids @job) :when (not (contains? (:codes @job) pid))]
+                        (px/kill pid px/SIGTERM))
+                      (when (seq (:pids @job)) (wait-job! @job)))})
+        (let [stg (nth plan i)
+              last? (= i (dec n))]
+          (case (:run stg)
+            :noop (recur (inc i) src)
+            :shell (let [v (run-shell-builtin (:argv stg) (source-value src))]
+                     (if (and (map? v) (contains? v ::exit))
+                       (recur (inc i) {:kind :value :value nil :exit (::exit v)})
+                       (recur (inc i) {:kind :value :value v})))
+            :clj (let [in (if-let [r (first (filter #(= 0 (first %)) (redirect-opens (:redirs stg))))]
+                            (file-lines (second r))
+                            (source-value src))
+                       v (if (and (nil? src) (contains? stg :form) (not (seq (redirect-opens (filter #(= 0 (:fd %)) (:redirs stg))))))
+                           (eval-form (:form stg))
+                           ((:f stg) in))
+                       outr (first (filter #(#{1} (first %)) (redirect-opens (:redirs stg))))]
+                   (if outr
+                     (do (value/write-value! v (FileOutputStream. ^String (second outr) (not= 0 (bit-and (nth outr 2) px/O_APPEND))))
+                         (recur (inc i) {:kind :value :value nil}))
+                     (recur (inc i) {:kind :value :value v})))
+            :ext (let [[in-fd writer] (case (:kind src)
+                                        :fd [(:fd src) nil]
+                                        :value (let [[r w] (px/pipe)] [r [(:value src) w]])
+                                        [nil nil])
+                       capture? (or (not last?) (= mode :capture))
+                       [out-r out-w] (when capture? (px/pipe))
+                       opens (redirect-opens (:redirs stg))
+                       pid (try
+                             (px/spawn! (:argv stg)
+                                        {:env (st/env-vector (:env stg))
+                                         :pgid (if bg? (or @pgid 0) (or @pgid 0))
+                                         :tty (when (and fg-tty (nil? @pgid)) fg-tty)
+                                         :cwd @st/cwd
+                                         :dup2 (cond-> []
+                                                 in-fd (conj [in-fd 0])
+                                                 out-w (conj [out-w 1])
+                                                 true (into (redirect-dups (:redirs stg))))
+                                         :open opens})
+                             (catch clojure.lang.ExceptionInfo e
+                               (doseq [fd (remove nil? [in-fd out-r out-w (second writer)])] (px/close fd))
+                               (throw (ex-info (ex-message e) (assoc (ex-data e) :exit 127)))))]
+                   (when (nil? @pgid) (reset! pgid pid) (swap! st/current-pgids conj pid))
+                   (swap! job update :pids conj pid)
+                   (when in-fd (px/close in-fd))
+                   (when out-w (px/close out-w))
+                   (when writer (writer-thread (first writer) (second writer)))
+                   (recur (inc i) (when capture?
+                                    {:kind :fd :fd out-r
+                                     :on-end (fn [] (program-failed! job))})))))))))
+
+(defn run-line
+  "Runs a parsed command line. emit is called with each value a pipeline
+  produces (the printer); returns the last exit code."
+  [ast {:keys [mode emit src] :or {mode :interactive}}]
+  (loop [[item & more] (:items ast) prev-exit 0 skip nil]
+    (if (nil? item)
+      prev-exit
+      (let [{:keys [pipeline then]} item
+            run? (case skip :and (zero? prev-exit) :or (not (zero? prev-exit)) true)
+            exit (if-not run?
+                   prev-exit
+                   (let [{:keys [exit value cleanup]} (run-pipeline pipeline {:mode mode :bg? (= then :bg) :cmd src})]
+                     (try
+                       (when (and emit (some? value)) (emit value))
+                       exit
+                       (finally (when cleanup (cleanup))))))]
+        (reset! st/last-exit exit)
+        (recur more exit (when (#{:and :or} then) then))))))
+
+(defn capture
+  "Runs command line string s and returns its stdout as a string (or the
+  printed value of a trailing Clojure stage). Throws on a non-zero exit."
+  [s]
+  (let [ast (parse/parse s)
+        pipes (map :pipeline (:items ast))
+        results (doall (map #(run-pipeline % {:mode :capture :cmd s}) pipes))
+        r (last results)]
+    (when (and r (not (zero? (:exit r))))
+      (throw (ex-info (str s ": exited with " (:exit r)) {:cmd s :exit (:exit r)})))
+    (try (or (:out r) (value/value->string (:value r)))
+         (finally (when-let [c (:cleanup r)] (c))))))
+
+;; ------------------------------------------------------------ shell built-ins
+
+(defn run-shell-builtin [[cmd & args] _in]
+  (case cmd
+    "cd" (let [target (case (first args) nil (st/home) "-" (get @st/env "OLDPWD" @st/cwd) (st/resolve-path (first args)))]
+           (when-not (fs/directory? target) (throw (ex-info (str "cd: no such directory: " target) {:exit 1})))
+           (swap! st/env assoc "OLDPWD" @st/cwd "PWD" target)
+           (reset! st/cwd target)
+           (px/chdir target)
+           nil)
+    "pwd" @st/cwd
+    "exit" (throw (ex-info "exit" {:cljsh/exit (or (some-> (first args) parse-long) @st/last-exit)}))
+    "jobs" (seq (for [[_ j] @st/jobs] {:job (:id j) :state (:state j) :pgid (:pgid j) :command (:cmd j)}))
+    "fg" {::exit (fg! args)}
+    "bg" (do (bg! args) nil)
+    "export" (do (doseq [a args :let [[k v] (str/split a #"=" 2)]]
+                   (swap! st/env assoc k (or v (get @st/env k ""))))
+                 (when (some #(= "PATH" (first (str/split % #"="))) args) (clear-path-cache!))
+                 nil)
+    "unset" (do (swap! st/env #(apply dissoc % args)) nil)
+    "alias" (if (empty? args)
+              (seq (for [[k v] (sort @st/aliases)] {:alias k :expands-to v}))
+              (let [[k v] (str/split (str/join " " args) #"=" 2)] (swap! st/aliases assoc k v) nil))
+    "source" (do (load-file (st/resolve-path (first args))) nil)
+    "history" ((requiring-resolve 'cljsh.repl/history-table))
+    "nrepl" ((requiring-resolve 'cljsh.repl/start-nrepl!) (some-> (first args) parse-long))))

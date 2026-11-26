@@ -1,0 +1,11 @@
+(ns cljsh.test-runner
+  (:require [clojure.test :as t]))
+
+(def test-nses '[cljsh.parse-test cljsh.exec-test cljsh.builtins-test cljsh.parse-property-test])
+
+(defn -main [& args]
+  (let [nses (if (seq args) (map symbol args) test-nses)]
+    (apply require nses)
+    (let [{:keys [fail error]} (apply t/run-tests nses)]
+      (shutdown-agents)
+      (System/exit (if (zero? (+ fail error)) 0 1)))))

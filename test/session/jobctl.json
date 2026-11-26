@@ -1,0 +1,13 @@
+[
+ {"send": "sleep 30\r", "sleep": 0.5},
+ {"send": "\u001a", "expect": "stopped", "timeout": 5},
+ {"sleep": 0.3, "send": "jobs\r", "expect": "sleep 30", "timeout": 5},
+ {"sleep": 0.3, "send": "fg\r", "sleep": 0.5},
+ {"send": "\u0003", "sleep": 0.5},
+ {"send": "echo status=$?\r", "expect": "status=130", "timeout": 5},
+ {"send": "(Thread/sleep 20000)\r", "sleep": 0.5},
+ {"send": "\u0003", "expect": "error:", "timeout": 5},
+ {"sleep": 0.3, "send": "ls | (count)\r", "sleep": 0.8},
+ {"send": "echo done-$((1))\r", "sleep": 0.3},
+ {"send": "exit\r", "sleep": 0.3}
+]

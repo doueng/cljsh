@@ -1,0 +1,62 @@
+(ns cljsh.api
+  "What the user namespace sees. Each function loads its implementation on
+  first use, so start-up stays small."
+  (:require [cljsh.state :as st]))
+
+(defmacro ^:private lazy-fn [name sym doc]
+  `(defn ~name ~doc [& args#] (apply (requiring-resolve '~sym) args#)))
+
+(lazy-fn ls cljsh.builtins/ls "Files of directories as maps (:name :type :size :modified :mode). (ls), (ls \"-a\" \"/tmp\")")
+(lazy-fn ps cljsh.builtins/ps "Processes as maps, read lazily from /proc.")
+(lazy-fn df cljsh.builtins/df "Mounted file systems as maps.")
+(lazy-fn find-files cljsh.builtins/find-files "Recursive file maps with :path. (find-files \"src\" \"-name\" \"*.clj\")")
+(lazy-fn open cljsh.builtins/open "Reads a file, parsing .json .edn .csv .tsv .toml .jsonl into data.")
+(lazy-fn http-get cljsh.builtins/http-get "GETs a URL; JSON bodies become data.")
+(lazy-fn sys cljsh.builtins/sys "Host, kernel, uptime, memory and load.")
+(lazy-fn from cljsh.value/from "(from :json text) parses :json :jsonl :edn :csv :tsv :toml :lines.")
+(lazy-fn to cljsh.value/to "(to :csv rows) prints :json :jsonl :edn :csv :tsv.")
+(lazy-fn parse cljsh.parsers/parse "(parse :df text) parses a program's output: :columns :df :ps :free :kv :ls-l :git-status :passwd :mount :env.")
+(lazy-fn table cljsh.table/render "(table v {:width 80}) renders v as the shell would.")
+
+(defn sh
+  "Runs a command line and returns its stdout as a string. Throws on a
+  non-zero exit. (sh \"git rev-parse HEAD\")"
+  [cmdline]
+  ((requiring-resolve 'cljsh.exec/capture) cmdline))
+
+(defn lines
+  "Runs a command line and returns its stdout as a vector of lines."
+  [cmdline]
+  (clojure.string/split-lines (sh cmdline)))
+
+(defn sh-ok?
+  "Runs a command line quietly; true when it exits 0."
+  [cmdline]
+  (try (sh cmdline) true (catch clojure.lang.ExceptionInfo _ false)))
+
+(defn run
+  "Runs a command line attached to the terminal, as typing it would.
+  Returns its exit code."
+  [cmdline]
+  ((requiring-resolve 'cljsh.exec/run-line) ((requiring-resolve 'cljsh.parse/parse) cmdline)
+   {:mode :interactive :src cmdline}))
+
+(defn getenv ([] @st/env) ([k] (get @st/env (name k))))
+(defn setenv! [k v] (swap! st/env assoc (name k) (str v)) v)
+(defn cwd [] @st/cwd)
+
+(defn defalias
+  "Makes name expand to a command line: (defalias \"ll\" \"ls -lh\")."
+  [name expansion]
+  (swap! st/aliases assoc (str name) expansion) nil)
+
+(defn defcmd
+  "Makes name a command that calls f with its string arguments (and the
+  pipeline input last, when there is one): (defcmd \"hello\" (fn [who] (str \"hi \" who)))"
+  [name f]
+  (swap! st/commands assoc (str name) f) nil)
+
+(defn set-prompt!
+  "Sets the prompt to (f), a string with ANSI styles allowed."
+  [f]
+  (reset! st/prompt-fn f) nil)
