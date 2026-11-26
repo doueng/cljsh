@@ -169,6 +169,10 @@
   (give-tty! (:pgid job))
   (let [job (wait-job! job)]
     (take-tty!)
+    ;; A job killed by a signal (Ctrl+C) leaves the cursor after ^C; start the
+    ;; prompt on a fresh line, as fish does.
+    (when (and (= :done (:state job)) (> (:exit job) 128) (not= (:exit job) (+ 128 px/SIGPIPE)))
+      (binding [*out* *err*] (println)))
     (if (= :stopped (:state job))
       (let [id (or (:id job) (next-job-id))
             job (assoc job :id id)]
@@ -240,19 +244,15 @@
     (doto (Thread. #(value/write-value! v out)) (.setDaemon true) (.start))))
 
 (defn- source-value
-  "The input value of a Clojure stage given the previous stage's output."
-  [src]
+  "The input value of a Clojure stage given the previous stage's output.
+  Streams opened here are added to to-close, closed when the line is done."
+  [src to-close]
   (case (:kind src)
     nil nil
     :value (:value src)
-    :fd (value/reader-lines (value/stream-reader (fd-stream (:fd src))) (:on-end src))))
-
-(defn- program-failed! [job-atom]
-  (let [job (wait-job! @job-atom)]
-    (reset! job-atom job)
-    (let [code (:exit job)]
-      (when-not (or (zero? code) (= code (+ 128 px/SIGPIPE)))
-        (throw (ex-info (str (:cmd job) ": exited with " code) {:cmd (:cmd job) :exit code}))))))
+    :fd (let [s (fd-stream (:fd src))]
+          (swap! to-close conj s)
+          (value/reader-lines (value/stream-reader s) nil))))
 
 (declare run-shell-builtin)
 
@@ -282,7 +282,7 @@
             :unknown (throw (ex-info (str (first argv) ": command not found") {:cmd (first argv) :exit 127}))))))))
 
 (defn- file-lines [path]
-  (value/reader-lines (value/stream-reader (FileInputStream. ^String (st/resolve-path path))) (fn [])))
+  (value/reader-lines (value/stream-reader (FileInputStream. ^String (st/resolve-path path))) nil))
 
 (defn run-pipeline
   "Runs one pipeline. mode :interactive lets a trailing program write to the
@@ -314,21 +314,41 @@
               :else {:exit (:exit (wait-job! jobv))}))
           :else
           {:exit (or (:exit src) 0) :value (:value src)
+           ;; Programs feeding Clojure: stop the ones still running (the value
+           ;; did not need the rest), then report any that failed on their own.
            :cleanup (fn []
-                      (doseq [pid (:pids @job) :when (not (contains? (:codes @job) pid))]
-                        (px/kill pid px/SIGTERM))
-                      (when (seq (:pids @job)) (wait-job! @job)))})
+                      (doseq [^java.io.Closeable s @to-close] (try (.close s) (catch Exception _ nil)))
+                      ;; A program that just closed its output may not have exited
+                      ;; yet: give it 10 ms so its exit code is not lost to our kill.
+                      (loop [n 0]
+                        (doseq [pid (:pids @job)
+                                :when (not (contains? (:codes @job) pid))
+                                :let [r (px/waitpid pid px/WNOHANG)]
+                                :when (#{:exited :signaled} (:state r))]
+                          (swap! job assoc-in [:codes pid] (:code r)))
+                        (when (and (< n 10) (not-every? (:codes @job) (:pids @job)))
+                          (Thread/sleep 1)
+                          (recur (inc n))))
+                      (let [killed (set (for [pid (:pids @job) :when (not (contains? (:codes @job) pid))]
+                                          (do (px/kill pid px/SIGTERM) pid)))]
+                        (when (seq (:pids @job))
+                          (let [j (wait-job! @job)
+                                bad (first (for [pid (:pids j) :let [c (get (:codes j) pid)]
+                                                 :when (and (not (killed pid)) (not (#{0 (+ 128 px/SIGPIPE)} c)))]
+                                             c))]
+                            (when bad
+                              (throw (ex-info (str cmd ": a program exited with " bad) {:cmd cmd :exit bad})))))))})
         (let [stg (nth plan i)
               last? (= i (dec n))]
           (case (:run stg)
             :noop (recur (inc i) src)
-            :shell (let [v (run-shell-builtin (:argv stg) (source-value src))]
+            :shell (let [v (run-shell-builtin (:argv stg) (source-value src to-close))]
                      (if (and (map? v) (contains? v ::exit))
                        (recur (inc i) {:kind :value :value nil :exit (::exit v)})
                        (recur (inc i) {:kind :value :value v})))
             :clj (let [in (if-let [r (first (filter #(= 0 (first %)) (redirect-opens (:redirs stg))))]
                             (file-lines (second r))
-                            (source-value src))
+                            (source-value src to-close))
                        v (if (and (nil? src) (contains? stg :form) (not (seq (redirect-opens (filter #(= 0 (:fd %)) (:redirs stg))))))
                            (eval-form (:form stg))
                            ((:f stg) in))
@@ -363,9 +383,7 @@
                    (when in-fd (px/close in-fd))
                    (when out-w (px/close out-w))
                    (when writer (writer-thread (first writer) (second writer)))
-                   (recur (inc i) (when capture?
-                                    {:kind :fd :fd out-r
-                                     :on-end (fn [] (program-failed! job))})))))))))
+                   (recur (inc i) (when capture? {:kind :fd :fd out-r})))))))))
 
 (defn run-line
   "Runs a parsed command line. emit is called with each value a pipeline

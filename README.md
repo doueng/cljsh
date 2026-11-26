@@ -1,0 +1,48 @@
+# cljsh
+
+A shell with Clojure syntax that passes data between commands, like Nushell.
+It runs on babashka (bb): JLine for editing, libc through babashka.ffi for
+processes and job control. Design: docs/design.html
+
+    ls | (filter #(> (:size %) 10240)) | (sort-by :size) | reverse
+    (->> (ls) (filter #(> (:size %) 10240)) (sort-by :size) reverse)
+    git status
+    ^df -k | parse df | (map :use%)
+
+## Rules
+
+- A line starting with `(` `[` `{` `#` `:` or `'` is Clojure; anything else is a
+  command line with fish/POSIX quoting, `$VAR`, `~`, globs, `|`, `>`, `>>`,
+  `2>`, `2>&1`, `<`, `&&`, `||`, `;` and a trailing `&`.
+- In a command line a `(form)` word is a value spliced as arguments; a whole
+  `| (form)` stage gets its input threaded last, like `->>`; `#(...)` is called
+  with it.
+- A command word runs, in order: `^name` the program; a shell built-in (cd,
+  exit, jobs, fg, bg, export, unset, pwd, source, alias, history, nrepl); a data
+  command (ls, ps, df, find, open, http-get, from, to, parse, env, sys, and your
+  defcmds); a program on PATH; a Clojure function in the user namespace
+  (`| reverse`, `| take 5`).
+- Program to program is a kernel pipe. Program into Clojure is a lazy seq of
+  lines. Clojure into a program is text: strings as is, seqs as lines, maps
+  as JSON lines.
+- A seq of maps prints as a table of at most one screen; `*1 *2 *3 *e` as in a REPL.
+- Ctrl+C stops the foreground job (or interrupts Clojure); Ctrl+Z stops a job;
+  `jobs`, `fg`, `bg`.
+
+## Config
+
+~/.config/cljsh/init.clj is Clojure: `defalias`, `defcmd`, `set-prompt!`.
+See config/init.clj. History is ~/.local/share/cljsh/history. `nrepl` starts
+an nREPL server in the shell for live redefinition from your editor.
+
+## Run, test, measure
+
+    bin/cljsh                # interactive
+    bin/cljsh -c 'ls | (count)'
+    ./check.sh               # tests, a pty session, benchmarks and budgets
+    QUICK=1 ./check.sh
+    REX=1 ./check.sh         # also run cljsh in a throwaway Rex server's pane
+
+bench/pty.py runs a shell in a pseudo-terminal and answers terminal queries,
+to time the first prompt and keystroke echo. bench/results.edn holds the last
+benchmark run.

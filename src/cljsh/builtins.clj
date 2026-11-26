@@ -42,9 +42,13 @@
                   (.isDirectory f)
                   (let [names (sort (cond->> (seq (.list f)) (not all?) (remove #(str/starts-with? % "."))))
                         prefix (when (next paths) (str p "/"))]
-                    (keep (fn [n] (try (file-info (.toPath (File. f ^String n)) (str prefix n))
-                                       (catch java.nio.file.NoSuchFileException _ nil)))
-                          names))
+                    ;; Large folders stat in parallel chunks: pmap keeps the seq lazy,
+                    ;; reading only a few chunks ahead of what is used.
+                    (let [info (fn [n] (try (file-info (.toPath (File. f ^String n)) (str prefix n))
+                                            (catch java.nio.file.NoSuchFileException _ nil)))]
+                      (if (< (count names) 2048)
+                        (keep info names)
+                        (mapcat identity (pmap #(doall (keep info %)) (partition-all 1024 names))))))
                   (or (.exists f) (Files/isSymbolicLink (.toPath f))) [(file-info (.toPath f) p)]
                   :else (throw (ex-info (str "ls: no such file or directory: " p) {:path p})))))
             paths)))

@@ -29,8 +29,8 @@
 (defn- run-lines
   "Runs lines without a terminal; prints values as plain tables."
   [lines]
-  (let [eval-line (requiring-resolve 'cljsh.repl/eval-line)
-        print-value (requiring-resolve 'cljsh.repl/print-value)]
+  (let [eval-line (requiring-resolve 'cljsh.run/eval-line)
+        print-value (requiring-resolve 'cljsh.run/print-value)]
     (loop [[l & more] lines buf ""]
       (if (nil? l)
         @st/last-exit

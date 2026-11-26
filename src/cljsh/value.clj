@@ -41,11 +41,13 @@
   "Lazy seq of the lines of reader r. on-end runs once when the lines run
   out or reading fails; it may throw to report a failed program."
   [^BufferedReader r on-end]
-  (lazy-seq
-   (let [l (try (.readLine r) (catch java.io.IOException _ nil))]
-     (if l
-       (cons l (reader-lines r on-end))
-       (do (try (.close r) (catch Exception _ nil)) (on-end) nil)))))
+  ;; core's line-seq is compiled into bb; a lazy-seq written here is
+  ;; interpreted per line (9x slower) and concat for an end hook doubles the
+  ;; time. So on-end is nil for program output: cljsh.exec checks exit codes
+  ;; when the line is done instead.
+  (if on-end
+    (concat (line-seq r) (lazy-seq (try (.close r) (catch Exception _ nil)) (on-end) nil))
+    (line-seq r)))
 
 (defn stream-reader ^BufferedReader [^java.io.InputStream in]
   (BufferedReader. (InputStreamReader. in StandardCharsets/UTF_8) 65536))

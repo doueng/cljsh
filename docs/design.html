@@ -118,13 +118,12 @@ td.r,th.r{text-align:right;font-variant-numeric:lining-nums tabular-nums}
 
 <section id=s5>
 <h2>5. Who tried this before</h2>
-<table>
-<tr><th>shell</th><th>language</th><th>what to take</th><th>what to avoid</th></tr>
-<tr><td>Closh</td><td>Clojure (JVM, Lumo)</td><td>a line starting with <code>(</code> is code, otherwise a command; <code>|</code> into a form threads like <code>->></code></td><td>read command lines with the Clojure reader, so <code>'$HOME</code> quoting is odd; slow JVM start; on hiatus since 2022, its author now suggests fish plus bb</td></tr>
-<tr><td>Schemesh</td><td>Chez Scheme, compiled</td><td><code>(</code> switches to Lisp, <code>{</code> back to shell; real job control; structured pipes</td><td>between processes it serialises every value to NDJSON or a wire format</td></tr>
-<tr><td>sl-sh</td><td>Clojure-like Lisp in Rust</td><td>fast start, own small Lisp</td><td>a new language, not Clojure</td></tr>
-<tr><td>Rash, scsh</td><td>Racket, Scheme 48</td><td>process forms as data</td><td>scripting focus; weak interactive use</td></tr>
-</table>
+<ul>
+<li><b>Closh</b> (Clojure, on the JVM or Lumo). Take: a line starting with <code>(</code> is code, otherwise a command; <code>|</code> into a form threads like <code>->></code>. Avoid: reading command lines with the Clojure reader, which makes quoting odd (<code>'$HOME</code>), and a slow JVM start. On hiatus since 2022; its author now suggests fish plus bb.</li>
+<li><b>Schemesh</b> (Chez Scheme, compiled). Take: <code>(</code> switches to Lisp and <code>{</code> back to shell; real job control; structured pipes. Avoid: serialising every value to NDJSON or a wire format between processes.</li>
+<li><b>sl-sh</b> (a Clojure-like Lisp in Rust). Fast start, but a new language, not Clojure.</li>
+<li><b>Rash</b> and <b>scsh</b> (Racket, Scheme 48). Processes as data, but built for scripts more than typing.</li>
+</ul>
 <p>Schemesh is the closest to this design. It starts each Scheme job in a forked process, so a job can be stopped like any program. A JVM cannot fork safely, so step 11 makes a different choice.<span class=sn></span><span class=sidenote>Schemesh README, sections Switching syntax and Structured Pipelines, at github.com/cosmos72/schemesh. Closh: doc/guide.md and its README status note.</span></p>
 <p class=so><b>So:</b> take Closh's paren rule and Schemesh's process model; avoid Closh's reader-based quoting and a slow start.</p>
 </section>
@@ -135,8 +134,8 @@ td.r,th.r{text-align:right;font-variant-numeric:lining-nums tabular-nums}
 <table>
 <tr><th>measure</th><th class=r>bb</th><th class=r>Jolt</th><th class=r>nu</th><th class=r>fish</th></tr>
 <tr><td>start and exit, ms</td><td class=r>7.4</td><td class=r>86</td><td class=r>7.3</td><td class=r>0.6</td></tr>
-<tr><td>eval 200 small forms, ms</td><td class=r>2.4</td><td class=r>62</td><td class=r></td><td class=r></td></tr>
-<tr><td>ls of /gnu/store (44,537 entries), filter, sort, ms</td><td class=r>177</td><td class=r></td><td class=r>240</td><td class=r></td></tr>
+<tr><td>eval 200 small forms, ms</td><td class=r>2.4</td><td class=r>62</td><td class=r>–</td><td class=r>–</td></tr>
+<tr><td>ls of /gnu/store (44,537 entries), filter, sort, ms</td><td class=r>177</td><td class=r>–</td><td class=r>240</td><td class=r>–</td></tr>
 </table>
 <p>Jolt numbers come from T241's /home/engstrand/guix/docs/jolt-vs-bb.html; a shell evaluates each line you type, and Jolt compiles every form, which is 26 times slower than bb's interpreter. nu is 0.103.0 from Guix.<span class=sn></span><span class=sidenote>hyperfine -N, 5 to 20 runs. The bb pipeline is java.nio directory streams and core <code>filter</code> and <code>sort-by</code>; nu is <code>ls /gnu/store | where size &gt; 10kb | sort-by size | reverse | length</code>.</span></p>
 <p>bb also carries the two parts a shell needs most. It bundles <b>JLine</b> 4.6, a line editor for the JVM with history, completion, highlighting and vi keys, and lets Clojure code implement its completer and highlighter. And it has <b>babashka.ffi</b>, which calls C functions in libc directly. A first test started <code>sh</code> through libc's <code>posix_spawnp</code> in its own process group and read its exit code 3 back through <code>waitpid</code>, in 3.4 ms.</p>
@@ -150,13 +149,14 @@ td.r,th.r{text-align:right;font-variant-numeric:lining-nums tabular-nums}
 <li>It starts with <code>(</code>, <code>[</code>, <code>{</code>, <code>#</code>, <code>:</code> or <code>'</code>: the whole line is <b>Clojure</b>, read and evaluated.</li>
 <li>Anything else is a <b>command line</b>: words, quotes as in fish and POSIX, <code>$VAR</code>, <code>~</code>, globs, <code>|</code>, <code>&gt;</code>, <code>&gt;&gt;</code>, <code>2&gt;</code>, <code>&lt;</code>, <code>&amp;&amp;</code>, <code>||</code>, <code>;</code> and a trailing <code>&amp;</code>.</li>
 </ul>
-<p>Inside a command line, a parenthesised form is Clojure again. As a word, its value becomes arguments: a string is one, a seq is several. As a whole pipe stage, the stage's input is threaded in as the last argument, like <code>->></code>. Words in command position that name a built-in run the built-in; <code>^ls</code> forces the outside program.</p>
+<p>Inside a command line, a parenthesised form is Clojure again. As a word, its value becomes arguments: a string is one, a seq is several. As a whole pipe stage, the stage's input is threaded in as the last argument, like <code>->></code>; a <code>#(…)</code> stage is called with it.</p>
+<p>A word in command position is looked up in this order: <code>^name</code> forces the outside program; then the shell's own commands (<code>cd</code>, <code>jobs</code>, <code>fg</code>…); then data commands (<code>ls</code>, <code>ps</code>, <code>df</code> and your <code>defcmd</code>s); then programs on PATH; last, a Clojure function, so <code>ls | reverse</code> and <code>ps | take 5</code> work, with number and keyword arguments read as Clojure.</p>
 <pre><code>git status                                  ; command line
 ls | (filter #(> (:size %) 10240)) | (sort-by :size) | (reverse)
 (->> (ls) (filter #(> (:size %) 10240)) (sort-by :size) reverse)
 rm (map :name (filter #(= (:type %) :file) (ls "/tmp")))
 cat log.txt | (filter #(re-find #"ERROR" %)) | wc -l</code></pre>
-<p>Unlike Closh, command lines are split by our own small tokenizer, not the Clojure reader, so <code>echo 'it''s $HOME'</code> quotes as in fish. An unbalanced paren or quote continues the line, as in the bb REPL.</p>
+<p>Unlike Closh, command lines are split by our own small tokenizer, not the Clojure reader, so <code>echo 'cost: $5' "home: $HOME"</code> quotes as in fish and POSIX. An unbalanced paren or quote continues the line, as in the bb REPL.</p>
 <p class=so><b>So:</b> a leading paren means Clojure, anything else is a command, and a paren form inside a command is a value or a <code>->></code> stage.</p>
 </section>
 
@@ -197,9 +197,10 @@ cat log.txt | (filter #(re-find #"ERROR" %)) | wc -l</code></pre>
 
 <section id=s10>
 <h2>10. Errors and exit codes</h2>
-<p>A program's exit code is kept in <code>*exit*</code> and shown in red in the prompt when it is not 0, as fish does. <code>&amp;&amp;</code> and <code>||</code> branch on it.</p>
-<p>Inside Clojure, a program that fails while Clojure reads it throws, at the end of its seq, an <code>ex-info</code> with <code>:cmd</code>, <code>:exit</code> and the last lines of stderr. So a failure cannot pass silently as a short list, and <code>try</code> catches it. The last exception is kept in <code>*e</code>, as in a REPL, and the shell prints one line, not a stack trace.</p>
-<p class=so><b>So:</b> exit codes drive <code>&amp;&amp;</code> and the prompt; inside Clojure a failed program is an exception you can catch.</p>
+<p>A program's exit code is kept in <code>$?</code> and shown in red in the prompt when it is not 0, as fish does. <code>&amp;&amp;</code> and <code>||</code> branch on it.</p>
+<p>Inside Clojure, a program that fails while Clojure reads it is reported when the line is done: an <code>ex-info</code> with <code>:cmd</code> and <code>:exit</code>, after any value was printed. So a failure cannot pass silently as a short list. A program Clojure stopped reading early, as in <code>yes | (take 2)</code>, is ended by the shell and is not a failure.<span class=sn></span><span class=sidenote>Checking at the end of the seq instead needs a hook after the last line. Through <code>concat</code> that doubled the time to read a million lines (90 to 205 ms), so the check moved to the end of the line.</span> The last exception is kept in <code>*e</code>, as in a REPL, and the shell prints one line, not a stack trace.</p>
+<p>From Clojure code, <code>(sh "git rev-parse HEAD")</code> returns a program's output and throws on a non-zero exit, so <code>try</code> catches it; <code>(sh-ok? …)</code> answers true or false.</p>
+<p class=so><b>So:</b> exit codes drive <code>&amp;&amp;</code> and the prompt; a failed program in a Clojure pipeline is reported, and from code it is an exception you can catch.</p>
 </section>
 
 <section id=s11>
@@ -210,23 +211,24 @@ cat log.txt | (filter #(re-find #"ERROR" %)) | wc -l</code></pre>
 <li>Ctrl+Z stops the job; <code>waitpid</code> reports it, the shell takes the terminal back and lists it under <code>jobs</code>; <code>fg</code> and <code>bg</code> resume it with <code>SIGCONT</code>.</li>
 <li>Children get default signal handling back at start, so <code>vim</code> and <code>less</code> behave as under fish.</li>
 </ul>
-<p>Clojure code runs inside the shell's own process, so it cannot be stopped with Ctrl+Z. Ctrl+C interrupts it: the evaluation runs on its own thread, and the shell interrupts that thread and abandons it after a short wait. To push long Clojure work into the background, write <code>(bg …)</code>, which runs it on a future and lists it as a job.</p>
+<p>Clojure code runs inside the shell's own process, so it cannot be stopped with Ctrl+Z. Ctrl+C interrupts it: the evaluation runs on its own thread, and the shell interrupts that thread and abandons it after a short wait. Running Clojure work as a background job is left for later.</p>
 <p class=so><b>So:</b> each command line is its own process group that owns the terminal while it runs; Clojure work can be interrupted but not stopped.</p>
 </section>
 
 <section id=s12>
 <h2>12. Speed budgets</h2>
-<p>./check.sh fails when any of these is missed. Each is measured, not estimated.</p>
+<p>./check.sh fails when any of these is missed. Each is measured, not estimated, by bench/bench.clj. The first prompt and keystroke echo come from bench/pty.py, which runs a shell in a pseudo-terminal and answers the terminal's queries as Ghostty does.</p>
 <table>
-<tr><th>budget</th><th class=r>limit</th><th>how measured</th></tr>
-<tr><td>prompt ready after start</td><td class=r>30 ms</td><td>in a throwaway Rex pane, time from exec to the first prompt byte</td></tr>
-<tr><td>keystroke to echo</td><td class=r>5 ms</td><td>through a pty: write one byte, read its echo, while highlighting a 120-character line</td></tr>
-<tr><td><code>cljsh -c 'echo hi'</code></td><td class=r>30 ms</td><td>hyperfine, against fish and nu</td></tr>
-<tr><td>ls, filter, sort of 44,537 entries</td><td class=r>nu's time</td><td>hyperfine, the same pipeline in cljsh, nu and fish</td></tr>
-<tr><td><code>(take 5 (ps))</code></td><td class=r>5 /proc reads</td><td>a test counts reads</td></tr>
+<tr><th>budget</th><th class=r>limit</th><th class=r>cljsh</th><th class=r>fish</th><th class=r>nu</th></tr>
+<tr><td>prompt ready after start, p25 of 15</td><td class=r>30</td><td class=r>26.1</td><td class=r>41.4</td><td class=r>–</td></tr>
+<tr><td>keystroke to echo, median, 120-character line</td><td class=r>5</td><td class=r>3.1</td><td class=r>0.7</td><td class=r>–</td></tr>
+<tr><td><code>-c 'echo hi'</code></td><td class=r>45</td><td class=r>38.4</td><td class=r>15.8</td><td class=r>9.9</td></tr>
+<tr><td>ls, filter, sort of 44,537 entries</td><td class=r>nu</td><td class=r>227</td><td class=r>187</td><td class=r>241</td></tr>
+<tr><td><code>(take 5 (ps))</code>, /proc reads</td><td class=r>6</td><td class=r>5</td><td class=r>–</td><td class=r>–</td></tr>
 </table>
-<p>The 30 ms start leaves little room: bb itself takes 7 ms and JLine 4 asks the terminal what it supports when it opens, which costs a round trip to the terminal. The shell loads only the reader, the parser and the editor before the first prompt; built-ins, parsers and tables load on first use.</p>
-<p class=so><b>So:</b> five measured budgets guard speed, and keeping start under 30 ms means loading almost nothing before the first prompt.</p>
+<p>Three more are measured but not budgeted. A ps filter and sort takes 76 ms (fish's text version 23, nu 198). A program-to-program pipe of 3 million lines through grep takes 129 ms, like fish's 106, since only the kernel moves the bytes. Reading a million lines into Clojure takes 244 ms against nu's 72: that is the slowest joint, and the next one to work on.<span class=sn></span><span class=sidenote>Median ms on 27 November 2026, hyperfine 2.0, nu 0.103.0, fish 4.9.3 with your config. Raw numbers: bench/results.edn.</span></p>
+<p>Two findings made the start fit. JLine 4 probes the terminal when it opens; one probe prints test emoji to learn how wide they draw, and cost 57 ms of a 72 ms start, so cljsh turns it off. And only the reader, prompt and editor load before the first prompt: the parser, runner, completion and colours load on a second thread while you read it, and the first keystrokes are drawn plain if they arrive sooner. <code>-c</code> must load the runner before it can run anything, so its budget is 45 ms; fish's 16 ms is out of reach for an interpreter that reads its own source on each start.</p>
+<p class=so><b>So:</b> the first prompt comes in about 26 ms and keystrokes echo in 3, inside the budgets; reading many lines into Clojure is the weak spot.</p>
 </section>
 
 <section id=s13>
@@ -240,8 +242,9 @@ cat log.txt | (filter #(re-find #"ERROR" %)) | wc -l</code></pre>
 <tr><td>Ctrl+R history search</td><td>JLine's history search</td></tr>
 <tr><td>aliases.fish (ll, gg, vi=nvim)</td><td><code>(defalias ll "ls -lh")</code> in ~/.config/cljsh/init.clj</td></tr>
 <tr><td>abbr, zoxide, Ctrl+O directory history</td><td>later</td></tr>
-<tr><td>Alt+Space for Rex and Hyprland</td><td>left unbound so it passes through</td></tr>
+<tr><td>Alt+Space for Rex and Hyprland</td><td>bound to nothing in every keymap, so it never acts in cljsh</td></tr>
 </table>
+<p>A test runs cljsh in a pane of a throwaway Rex server, as Ghostty shows it: the prompt, a pipeline into Clojure, Ctrl+Z, <code>fg</code>, Ctrl+C with exit code 130, and Alt+Space followed by typing, all pass. The pty session in ./check.sh checks the three cursor codes.<span class=sn></span><span class=sidenote>test/rex_session.clj, run by <code>REX=1 ./check.sh</code>, on rexmux's testserver; never the Rex server you use.</span> The Guix package installs <code>cljsh</code> beside fish in Guix Home, with your aliases in ~/.config/cljsh/init.clj.</p>
 <p class=so><b>So:</b> cljsh brings over the keys, cursor and prompt you use in fish, and leaves fish as the login shell.</p>
 </section>
 
@@ -263,7 +266,7 @@ cat log.txt | (filter #(re-find #"ERROR" %)) | wc -l</code></pre>
 <text x='0' y='194' fill='#66605c'>~/.config/cljsh/init.clj: aliases, prompt, keys</text>
 </g></svg>
 </figure>
-<p>The MVP has: this line editor with completion of commands, paths, Clojure symbols and the keys of the last value; syntax colours; <code>ls</code>, <code>ps</code>, <code>df</code>, <code>find</code>, <code>open</code> (JSON, EDN, CSV, TOML) and <code>http-get</code> returning maps; jc-style parsers for a few commands; pipes, redirection and exit codes; job control; a config file; a Guix package and Guix Home service in /home/engstrand/guix; tests, property tests and benchmarks against fish and nu. Later: an nREPL server for live redefinition, parinfer-style editing, abbreviations and zoxide.</p>
+<p>The MVP has: this line editor with completion of commands, paths, Clojure symbols and the keys of the last value; syntax colours; <code>ls</code>, <code>ps</code>, <code>df</code>, <code>find</code>, <code>open</code> (JSON, EDN, CSV, TOML) and <code>http-get</code> returning maps; jc-style parsers for a few commands; pipes, redirection and exit codes; job control; a config file; a Guix package and Guix Home service in /home/engstrand/guix; tests, property tests and benchmarks against fish and nu. The <code>nrepl</code> command starts an nREPL server inside the shell, so your editor can redefine commands live. Later: parinfer-style editing, abbreviations, zoxide and background Clojure jobs.</p>
 </section>
 
 </article></body></html>

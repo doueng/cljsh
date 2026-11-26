@@ -16,10 +16,6 @@
 ;; background thread while the prompt is up (see preload!).
 (defmacro ^:private lazy [sym] `(fn [& args#] (apply (requiring-resolve '~sym) args#)))
 (def ^:private incomplete? (lazy cljsh.parse/incomplete?))
-(def ^:private classify (lazy cljsh.parse/classify))
-(def ^:private parse-line (lazy cljsh.parse/parse))
-(def ^:private eval-form (lazy cljsh.exec/eval-form))
-(def ^:private run-line (lazy cljsh.exec/run-line))
 (def ^:private take-tty! (lazy cljsh.exec/take-tty!))
 (def ^:private reap-jobs! (lazy cljsh.exec/reap-jobs!))
 (def ^:private kill (lazy cljsh.posix/kill))
@@ -27,7 +23,7 @@
 (defn preload!
   "Loads everything the first line needs, off the main thread."
   []
-  (future (try (require 'cljsh.exec 'cljsh.complete 'cljsh.table) (catch Throwable _ nil))))
+  (future (try (require 'cljsh.run 'cljsh.complete 'cljsh.table) (catch Throwable _ nil))))
 
 (def cursor-insert "\u001b[?25l")             ; no cursor in insert mode
 (def cursor-normal "\u001b[?25h\u001b[4 q")   ; underscore in normal mode
@@ -145,47 +141,9 @@
   (when-let [^LineReader r @reader-ref]
     (for [e (iterator-seq (.iterator (.getHistory r)))] {:index (.index e) :command (.line e)})))
 
-(defn- term-size [^Terminal t]
-  (let [w (.getWidth t) h (.getHeight t)]
-    [(if (pos? w) w 120) (if (pos? h) h 40)]))
-
-(defn print-value
-  "Prints v as a table or pprint, at most one screen of rows."
-  [v ^Terminal t]
-  (let [[w h] (if t (term-size t) [120 1000])
-        s ((requiring-resolve 'cljsh.table/render) v {:width w :max-rows (if t (max 20 (- h 4)) 1000) :color (boolean t)})]
-    (when s (println s) (flush))
-    (let [u (the-ns 'user)]
-      (intern u '*3 @(ns-resolve u '*2))
-      (intern u '*2 @(ns-resolve u '*1))
-      (intern u '*1 v))))
-
-(defn- print-error [^Throwable e]
-  (intern (the-ns 'user) '*e e)
-  (binding [*out* *err*]
-    (let [d (ex-data e)
-          msg (if (instance? InterruptedException e) "interrupted" (or (ex-message e) (str (class e))))]
-      (println (str "\u001b[31merror:\u001b[0m " msg
-                    (when (and d (not (:exit d)) (seq (dissoc d :type :sci/error :file :line :column)))
-                      (str " " (pr-str (dissoc d :type :sci/error :file :line :column)))))))
-    (flush)))
-
-(defn eval-line
-  "Runs one line: Clojure lines are read and evaluated, others parsed and
-  run. Values are printed with print. Returns the exit code."
-  [line print]
-  (case (classify line)
-    :blank @st/last-exit
-    :clj (let [forms (binding [*read-eval* false]
-                       (let [r (java.io.PushbackReader. (java.io.StringReader. line))]
-                         (loop [acc []]
-                           (let [f (read {:eof ::eof} r)]
-                             (if (= ::eof f) acc (recur (conj acc f)))))))]
-           (doseq [f forms]
-             (let [v (eval-form f)] (print v)))
-           (reset! st/last-exit 0)
-           0)
-    :shell (run-line (parse-line line) {:mode :interactive :emit print :src line})))
+(def ^:private print-value (lazy cljsh.run/print-value))
+(def ^:private print-error (lazy cljsh.run/print-error))
+(def ^:private eval-line (lazy cljsh.run/eval-line))
 
 (defn- run-guarded
   "eval-line on a worker thread, so Ctrl+C can interrupt Clojure code. A
