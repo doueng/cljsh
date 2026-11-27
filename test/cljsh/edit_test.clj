@@ -34,6 +34,14 @@
     ;; yank-pop only right after a yank
     (is (= " " (:buf (run st [:yank-pop]))))))
 
+(deftest an-empty-kill-starts-no-run
+  ;; Found by TLC (verify/quint/editor.qnt): Ctrl+K at the end of the line
+  ;; killed nothing but joined the next kill to an old ring entry.
+  (let [st (run (e/state "ab cd") [:backward-kill-word])
+        st (e/sync st "xy" 2)
+        st (run st [:kill-line :backward-kill-line])]
+    (is (= ["xy" "cd"] (:kill st)))))
+
 (deftest ctrl-d-ctrl-c
   (is (= :eof (:signal (run (e/state "") [:delete-or-exit]))))
   (is (= ["ac" 1] (bc (run (e/state "abc" 1) [:delete-or-exit]))))

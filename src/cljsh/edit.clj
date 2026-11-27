@@ -74,18 +74,20 @@
 (defn- push-kill
   "Adds text to the kill ring. Kills in a row join into one entry, appended
   or prepended by their direction, as in Emacs and fish."
-  [st text dir]
+  [st text dir ring-size]
   (cond
     (empty? text) st
     (and (#{:kill-fwd :kill-back} (:last st)) (seq (:kill st)))
     (update st :kill (fn [k] (assoc k 0 (if (= dir :back) (str text (k 0)) (str (k 0) text)))))
-    :else (update st :kill (fn [k] (vec (take kill-ring-size (cons text k)))))))
+    :else (update st :kill (fn [k] (vec (take ring-size (cons text k)))))))
+
+(def ^:dynamic *ring-size* kill-ring-size)
 
 (defn- kill-range [st a b dir]
   (let [{:keys [buf]} st a (max 0 a) b (min (count buf) b)]
     (if (>= a b)
       st
-      (-> (push-kill st (subs buf a b) dir)
+      (-> (push-kill st (subs buf a b) dir *ring-size*)
           (assoc :buf (str (subs buf 0 a) (subs buf b)) :cur a)))))
 
 ;; ------------------------------------------------------------ history
@@ -253,13 +255,16 @@
    :kill-word :kill-fwd :kill-line :kill-fwd :kill-whole-line :kill-fwd})
 
 (defn step
-  "The state after action. ctx is {:history [line ...]}, oldest first. The
-  result may carry :signal :eof (Ctrl+D on an empty line) or :cancel."
+  "The state after action. ctx is {:history [line ...]}, oldest first, and
+  :ring-size (10 by default). The result may carry :signal :eof (Ctrl+D on an
+  empty line) or :cancel."
   ([st action] (step st action {}))
   ([st action ctx]
    (let [st (dissoc st :signal)
-         nx (step* st action ctx)]
-     (cond-> (assoc nx :last (or (kill-dir action) action))
+         nx (binding [*ring-size* (:ring-size ctx kill-ring-size)] (step* st action ctx))]
+     ;; A kill that killed nothing starts no run of kills: the next kill
+     ;; must not join the ring's last entry, killed long before.
+     (cond-> (assoc nx :last (if (and (kill-dir action) (not= (:buf nx) (:buf st))) (kill-dir action) action))
        (not (#{:yank :yank-pop} action)) (assoc :yank nil)
        (not (#{:up :down} action)) (assoc :hist nil)
        (not (#{:history-token-up :history-token-down} action)) (assoc :tok nil)
@@ -270,7 +275,7 @@
   inside it too, and the kill ring is bounded and holds no empty kill."
   [{:keys [buf cur kill yank]}]
   (and (string? buf) (<= 0 cur (count buf))
-       (<= (count kill) kill-ring-size) (every? seq kill)
+       (<= (count kill) (max kill-ring-size *ring-size*)) (every? seq kill)
        (or (nil? yank) (<= 0 (:start yank) (:end yank) (count buf)))))
 
 ;; ------------------------------------------------------------ Enter
