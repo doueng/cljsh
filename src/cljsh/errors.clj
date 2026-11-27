@@ -86,7 +86,7 @@
         cause (root-cause e)
         shown-data (when (and d (not (:exit d)))
                      (not-empty (into {} (remove (fn [[_ v]] (and (or (string? v) (number? v) (keyword? v))
-                                                                        (str/includes? msg (if (keyword? v) (name v) (str v))))))
+                                                                  (str/includes? msg (if (keyword? v) (name v) (str v))))))
                                         (dissoc d :type :sci/error :file :line :column :phase :cmd :exit))))]
     (remove nil?
             (concat

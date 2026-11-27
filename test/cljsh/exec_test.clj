@@ -99,3 +99,8 @@
 
 (deftest lines-passes-lines
   (is (= [0 [2]] (run "printf 'a\\nb\\n' | lines | (count)"))))
+
+(deftest keyword-stage-gets
+  (is (= [0 [[1 2]]] (run "(list {:n 1} {:n 2}) | :n | (vec)")))
+  (is (= [0 [2]] (run "(list {:n 1} {:n 2}) | second | :n")))
+  (is (= [0 [3]] (run "{:a 3} | :a"))))

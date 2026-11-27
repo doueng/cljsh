@@ -148,13 +148,14 @@ module shortIntoClojure {
 // which decides the joint above. A Clojure function that is not
 // clojure.core's (cljsh's top, sum, uniq, column, or yours) wins over a
 // program of the same name only when values flow in; ^name always forces
-// the program.
+// the program. A keyword (ls | :name) gets a field or a column, nushell's get.
 module resolution {
-  type Name = { forced: bool, builtin: bool, command: bool, program: bool, cljFn: bool, coreFn: bool }
-  type Kind = Shell | Command | Program | ClojureFn | Unknown
+  type Name = { keyword: bool, forced: bool, builtin: bool, command: bool, program: bool, cljFn: bool, coreFn: bool }
+  type Kind = Get | Shell | Command | Program | ClojureFn | Unknown
 
   pure def resolve(n: Name, valuesIn: bool): Kind =
-    if (n.forced) Program
+    if (n.keyword) Get
+    else if (n.forced) Program
     else if (n.builtin) Shell
     else if (n.command) Command
     else if (valuesIn and n.cljFn and not(n.coreFn)) ClojureFn
@@ -162,9 +163,9 @@ module resolution {
     else if (n.cljFn) ClojureFn
     else Unknown
 
-  pure val top = { forced: false, builtin: false, command: false, program: true, cljFn: true, coreFn: false }
-  pure val cat = { forced: false, builtin: false, command: false, program: true, cljFn: true, coreFn: true }
-  pure val reverse = { forced: false, builtin: false, command: false, program: false, cljFn: true, coreFn: true }
+  pure val top = { keyword: false, forced: false, builtin: false, command: false, program: true, cljFn: true, coreFn: false }
+  pure val cat = { keyword: false, forced: false, builtin: false, command: false, program: true, cljFn: true, coreFn: true }
+  pure val reverse = { keyword: false, forced: false, builtin: false, command: false, program: false, cljFn: true, coreFn: true }
 
   // ps | top 5 :mem runs cljsh's top; top alone runs the program.
   run topTest = all {
@@ -178,9 +179,12 @@ module resolution {
     assert(resolve(reverse, true) == ClojureFn),
     assert(resolve(reverse, false) == ClojureFn),
   }
+  // ls | :name is a column, whatever else :name could be.
+  run keywordTest = assert(resolve({ ...top, keyword: true }, true) == Get)
+
   // Bytes in never pick a function over a program.
   run bytesKeepProgramsTest = all {
     assert(tuples(Set(true, false), Set(true, false)).forall(((f, c)) =>
-      resolve({ forced: false, builtin: false, command: false, program: true, cljFn: f, coreFn: c }, false) == Program)),
+      resolve({ keyword: false, forced: false, builtin: false, command: false, program: true, cljFn: f, coreFn: c }, false) == Program)),
   }
 }

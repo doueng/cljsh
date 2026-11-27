@@ -288,15 +288,19 @@
           redirs (into (vec extra-redirs) (:redirs stage))]
       (if (empty? argv)
         (do (swap! st/env merge assigns) {:run :noop})
-        (let [r (resolve-command (first argv) (contains? #{:clj :shell} (:run prev)))]
-          (case (:kind r)
-            :external {:run :ext :argv (into [(or (:path r) (:name r))] (rest argv)) :env assigns :redirs redirs}
-            :shell {:run :shell :argv argv :redirs redirs}
-            :command (let [f (command-fn r)]
-                       {:run :clj :redirs redirs :f (fn [in] (if (some? in) (apply f (concat (rest argv) [in])) (apply f (rest argv))))})
-            :clj-fn (let [f @(:var r) args (map read-arg (rest argv))]
-                      {:run :clj :redirs redirs :f (fn [in] (if (some? in) (apply f (concat args [in])) (apply f args)))})
-            :unknown (throw (ex-info (str (first argv) ": command not found") {:cmd (first argv) :exit 127}))))))))
+        (if-let [k (when (re-matches #":[\w.*+!?<>=-]+" (first argv)) (keyword (subs (first argv) 1)))]
+          ;; ls | :name: a keyword is a stage too, nushell's get: the field of
+          ;; a map, the column of a seq of maps.
+          {:run :clj :redirs redirs :f (fn [in] (if (and (sequential? in) (map? (first in))) (map k in) (get in k)))}
+         (let [r (resolve-command (first argv) (contains? #{:clj :shell} (:run prev)))]
+           (case (:kind r)
+             :external {:run :ext :argv (into [(or (:path r) (:name r))] (rest argv)) :env assigns :redirs redirs}
+             :shell {:run :shell :argv argv :redirs redirs}
+             :command (let [f (command-fn r)]
+                        {:run :clj :redirs redirs :f (fn [in] (if (some? in) (apply f (concat (rest argv) [in])) (apply f (rest argv))))})
+             :clj-fn (let [f @(:var r) args (map read-arg (rest argv))]
+                       {:run :clj :redirs redirs :f (fn [in] (if (some? in) (apply f (concat args [in])) (apply f args)))})
+             :unknown (throw (ex-info (str (first argv) ": command not found") {:cmd (first argv) :exit 127})))))))))
 
 (defn- file-lines [path]
   (value/reader-lines (value/stream-reader (FileInputStream. ^String (st/resolve-path path))) nil))

@@ -37,8 +37,8 @@
   (reset! preloaded (future (try (require 'cljsh.run 'cljsh.complete 'cljsh.table 'cljsh.edit 'cljsh.guixenv)
                                   ;; Before the first line runs: the Guix session's
                                   ;; variables when started from a stripped env (T219).
-                                  ((resolve 'cljsh.guixenv/load!) st/env)
-                                  (catch Throwable _ nil)))))
+                                 ((resolve 'cljsh.guixenv/load!) st/env)
+                                 (catch Throwable _ nil)))))
 
 (def cursor-insert "\u001b[?25l")             ; no cursor in insert mode
 (def cursor-normal "\u001b[?25h\u001b[4 q")   ; underscore in normal mode

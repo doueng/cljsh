@@ -58,7 +58,8 @@ find-text transpose length each flatten-rows window` take the rows last:
     ls | where :size gt 10kb | sort-desc :size | select :name :size
     (->> (ps) (top 5 :mem) (column :name))
 
-`help`, `help NAME`, `help commands`; `ls | describe`. Errors point at the
+A keyword is a stage too, nushell's `get`: `ls | :name` is the column,
+`ls | first | :size` the field. `help`, `help NAME`, `help commands`; `ls | describe`. Errors point at the
 word at fault and suggest close names.
 
 ## Config
