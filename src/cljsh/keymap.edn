@@ -32,6 +32,7 @@
   "ctrl+n" :down               "down" :down
   "alt+up" :history-token-up   "alt+down" :history-token-down
   "alt+." :last-argument
+  "!" :bang                   "$" :bang-dollar
   "alt+enter" :insert-newline  "shift+enter" :insert-newline
   "ctrl+r" "history-incremental-search-backward"
   "ctrl+l" :clear-screen

@@ -21,7 +21,8 @@
    "backwardKillLine" :backward-kill-line "killLine" :kill-line
    "yankAction" :yank "yankPop" :yank-pop "deleteChar" :delete-char
    "backwardDeleteChar" :backward-delete-char "insertNewline" :insert-newline
-   "cancel" :cancel "upAction" :up "downAction" :down})
+   "cancel" :cancel "upAction" :up "downAction" :down
+   "bang" :bang "bangDollar" :bang-dollar})
 
 (defn real-step
   "One model action on cljsh.edit: typeChar as JLine inserts a key, then sync."

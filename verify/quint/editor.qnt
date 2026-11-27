@@ -195,6 +195,30 @@ module editorModel {
     } else historyStep(up)
   }
 
+  // ! and $ as your fish's bind_bang and bind_dollar: where the token at
+  // the cursor is a lone !, ! puts the previous line in its place (!!) and $
+  // its last word (!$); anywhere else the key types itself.
+  pure def notSpace(c: str): bool = not(isSpace(c))
+  pure def lastWord(l: List[str]): List[str] = {
+    val e = skipBack(l, l.length(), isSpace)
+    l.slice(skipBack(l, e, notSpace), e)
+  }
+
+  action bangKey(key: str): bool = {
+    val a = skipBack(buf, cur, notSpace)
+    val b = skipFwd(buf, cur, notSpace)
+    val lone = History.length() > 0 and buf.slice(a, b) == ["!"]
+    val prev = if (key == "!") History[History.length() - 1] else lastWord(History[History.length() - 1])
+    val nb = if (lone) ins(cut(buf, a, b), a, prev) else ins(buf, cur, [key])
+    all {
+      nb.length() <= MaxLen,
+      buf' = nb, cur' = if (lone) a + prev.length() else cur + 1, ring' = ring, yank' = noYank,
+      after(KillNone, false, noSearch),
+    }
+  }
+  action bang = bangKey("!")
+  action bangDollar = bangKey("$")
+
   action upAction = lineOrHistory(true)
   action downAction = lineOrHistory(false)
 
@@ -204,7 +228,7 @@ module editorModel {
     beginningOfLine, endOfLine, backwardChar, forwardChar, backwardWord, forwardWord,
     backwardKillWord, killWord, backwardKillLine, killLine,
     yankAction, yankPop, deleteChar, backwardDeleteChar, insertNewline, cancel,
-    upAction, downAction,
+    upAction, downAction, bang, bangDollar,
   }
 
   // ---------------------------------------------------------------- invariants
@@ -251,6 +275,13 @@ module editor {
       .expect(buf == [] and ring == [["a", " ", "b"]])
       .then(yankAction)
       .expect(buf == ["a", " ", "b"] and cur == 3)
+
+  // ! then ! is the previous line; ! then $ its last word; elsewhere they type.
+  run bangTest =
+    init.then(bang).expect(buf == ["!"])
+      .then(bang).expect(buf == ["a", "b"] and cur == 2)
+      .then(cancel).then(bang).then(bangDollar).expect(buf == ["a", "b"])
+      .then(bangDollar).expect(buf == ["a", "b", "$"])
 
   // Alt+Y after Ctrl+Y swaps in the kill before.
   run yankPopTest =

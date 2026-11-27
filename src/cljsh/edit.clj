@@ -149,6 +149,20 @@
             nb (str (subs buf 0 a) shown (subs buf b))]
         (assoc st :buf nb :cur (+ a (count shown)) :tok (assoc t :idx i))))))
 
+(defn- bang
+  "fish's !! and !$ as your bind_bang and bind_dollar: typing ! or $ where
+  the token at the cursor is a lone ! puts the previous line (for !) or its
+  last word (for $) in its place; anywhere else the key types itself."
+  [st hist key]
+  (let [{:keys [buf cur]} st
+        [a b] (token-at buf cur)
+        prev (peek (vec hist))
+        put (when (and prev (= "!" (subs buf a b)))
+              (if (= key "!") prev (last (tokens prev))))]
+    (if put
+      (assoc st :buf (str (subs buf 0 a) put (subs buf b)) :cur (+ a (count put)))
+      (assoc st :buf (str (subs buf 0 cur) key (subs buf cur)) :cur (inc cur)))))
+
 (defn- last-argument
   "Alt+.: insert the last word of the previous line; again, of the one before."
   [st hist]
@@ -194,7 +208,9 @@
    :down "a line down, or the next history line starting with what you typed"
    :history-token-up "the previous history word containing the word at the cursor"
    :history-token-down "the next history word containing it"
-   :last-argument "insert the last word of the previous line; again for older ones"})
+   :last-argument "insert the last word of the previous line; again for older ones"
+   :bang "type !, or after a lone ! put the previous line in its place (!!)"
+   :bang-dollar "type $, or after a lone ! put the previous line's last word in its place (!$)"})
 
 (defn- case-word [st f]
   (let [{:keys [buf cur]} st
@@ -248,6 +264,8 @@
       :history-token-up (token-step st history :up)
       :history-token-down (token-step st history :down)
       :last-argument (last-argument st history)
+      :bang (bang st history "!")
+      :bang-dollar (bang st history "$")
       (throw (ex-info (str "unknown editor action " action) {:action action})))))
 
 (def ^:private kill-dir
