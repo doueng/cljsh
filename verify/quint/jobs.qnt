@@ -14,6 +14,7 @@
 // with SIGTERM (exit code 143), as the replay does it.
 module jobsModel {
   const NJobs: int
+  const Hangups: bool          // whether the pane may close (off for long replays)
 
   type JState = Unused | Running | Stopped | Done | Gone
   type Phase = Prompt | Fg(int)
@@ -28,16 +29,18 @@ module jobsModel {
   var tty: int                  // the terminal's foreground group: 0 the shell, j job j
   var lastExit: int
   var shellAlive: bool
+  var hungUp: bool             // the terminal hung up (the pane closed) or SIGTERM
 
   pure val Jobs = 1.to(NJobs)
   pure val Interrupted = 130
   pure val Ended = 143
   pure val Suspended = 148
+  pure val HungUp = 129
 
   action init = all {
     job' = Jobs.mapBy(_j => Unused), code' = Jobs.mapBy(_j => 0), inTable' = Jobs.mapBy(_j => false),
     late' = Jobs.mapBy(_j => false), reports' = Jobs.mapBy(_j => 0),
-    phase' = Prompt, drawn' = true, tty' = 0, lastExit' = 0, shellAlive' = true,
+    phase' = Prompt, drawn' = true, tty' = 0, lastExit' = 0, shellAlive' = true, hungUp' = false,
   }
 
   pure def isFg(p: Phase, j: int): bool = match p { | Fg(k) => k == j | Prompt => false }
@@ -54,28 +57,28 @@ module jobsModel {
   action launchFg(j: int): bool = all {
     atPrompt, job.get(j) == Unused,
     job' = job.set(j, Running), phase' = Fg(j), tty' = j, drawn' = false,
-    code' = code, inTable' = inTable, late' = late, reports' = reports, lastExit' = lastExit, shellAlive' = shellAlive,
+    code' = code, inTable' = inTable, late' = late, reports' = reports, lastExit' = lastExit, shellAlive' = shellAlive, hungUp' = hungUp,
   }
 
   // cmd &: the job joins the table and the shell returns to its prompt.
   action launchBg(j: int): bool = all {
     atPrompt, job.get(j) == Unused,
     job' = job.set(j, Running), inTable' = inTable.set(j, true), drawn' = false,
-    code' = code, late' = late, reports' = reports, phase' = phase, tty' = tty, lastExit' = 0, shellAlive' = shellAlive,
+    code' = code, late' = late, reports' = reports, phase' = phase, tty' = tty, lastExit' = 0, shellAlive' = shellAlive, hungUp' = hungUp,
   }
 
   // Ctrl+C: SIGINT to the terminal's group, here a job's.
   action ctrlC = all {
     tty != 0, job.get(tty) == Running, ends(tty, Interrupted),
     inTable' = inTable, reports' = reports, phase' = phase, drawn' = drawn, tty' = tty,
-    lastExit' = lastExit, shellAlive' = shellAlive,
+    lastExit' = lastExit, shellAlive' = shellAlive, hungUp' = hungUp,
   }
 
   // Ctrl+Z: SIGTSTP to the terminal's group, here a job's.
   action ctrlZ = all {
     tty != 0, job.get(tty) == Running, job' = job.set(tty, Stopped),
     code' = code, late' = late, inTable' = inTable, reports' = reports, phase' = phase, drawn' = drawn, tty' = tty,
-    lastExit' = lastExit, shellAlive' = shellAlive,
+    lastExit' = lastExit, shellAlive' = shellAlive, hungUp' = hungUp,
   }
 
   // Ctrl+C or Ctrl+Z while the shell owns the terminal: the signal reaches the
@@ -84,20 +87,20 @@ module jobsModel {
   action promptKey(sig: int): bool = all {
     tty == 0, Set(2, 20).contains(sig), Jobs.exists(j => job.get(j) != Gone),
     job' = job, code' = code, late' = late, inTable' = inTable, reports' = reports, phase' = phase, drawn' = drawn,
-    tty' = tty, lastExit' = lastExit, shellAlive' = shellAlive,
+    tty' = tty, lastExit' = lastExit, shellAlive' = shellAlive, hungUp' = hungUp,
   }
 
   action fgCmd(j: int): bool = all {
     atPrompt, inTable.get(j), job.get(j) != Gone,
     job' = if (job.get(j) == Stopped) job.set(j, Running) else job,
     phase' = Fg(j), tty' = j, drawn' = false,
-    code' = code, inTable' = inTable, late' = late.set(j, false), reports' = reports, lastExit' = lastExit, shellAlive' = shellAlive,
+    code' = code, inTable' = inTable, late' = late.set(j, false), reports' = reports, lastExit' = lastExit, shellAlive' = shellAlive, hungUp' = hungUp,
   }
 
   action bgCmd(j: int): bool = all {
     atPrompt, inTable.get(j), job.get(j) == Stopped,
     job' = job.set(j, Running), drawn' = false,
-    code' = code, inTable' = inTable, late' = late, reports' = reports, phase' = phase, tty' = tty, lastExit' = 0, shellAlive' = shellAlive,
+    code' = code, inTable' = inTable, late' = late, reports' = reports, phase' = phase, tty' = tty, lastExit' = 0, shellAlive' = shellAlive, hungUp' = hungUp,
   }
 
   // ---------------------------------------------------------------- the jobs
@@ -106,7 +109,7 @@ module jobsModel {
   action jobEnds(j: int): bool = all {
     job.get(j) == Running, ends(j, Ended),
     inTable' = inTable, reports' = reports, phase' = phase, drawn' = drawn, tty' = tty,
-    lastExit' = lastExit, shellAlive' = shellAlive,
+    lastExit' = lastExit, shellAlive' = shellAlive, hungUp' = hungUp,
   }
 
   // A background job is stopped from elsewhere (SIGSTOP).
@@ -114,7 +117,7 @@ module jobsModel {
     job.get(j) == Running, not(isFg(phase, j)),
     job' = job.set(j, Stopped),
     code' = code, late' = late, inTable' = inTable, reports' = reports, phase' = phase, drawn' = drawn, tty' = tty,
-    lastExit' = lastExit, shellAlive' = shellAlive,
+    lastExit' = lastExit, shellAlive' = shellAlive, hungUp' = hungUp,
   }
 
   // ---------------------------------------------------------------- the shell
@@ -132,7 +135,7 @@ module jobsModel {
         inTable' = inTable.set(j, false), job' = job.set(j, Gone), reports' = reports.set(j, reports.get(j) + 1),
         lastExit' = code.get(j),
       },
-      code' = code, late' = late, drawn' = false, shellAlive' = shellAlive,
+      code' = code, late' = late, drawn' = false, shellAlive' = shellAlive, hungUp' = hungUp,
     }
   }
 
@@ -147,11 +150,35 @@ module jobsModel {
       reports' = reports.keys().mapBy(j => if (done.contains(j)) reports.get(j) + 1 else reports.get(j)),
       late' = Jobs.mapBy(_j => false),
       drawn' = true,
-      code' = code, phase' = phase, tty' = tty, lastExit' = lastExit, shellAlive' = shellAlive,
+      code' = code, phase' = phase, tty' = tty, lastExit' = lastExit, shellAlive' = shellAlive, hungUp' = hungUp,
     }
   }
 
+  // The pane closes (SIGHUP) or the shell gets SIGTERM: the kernel sends
+  // SIGHUP to the terminal's foreground group, and the shell's exit hook
+  // sends SIGHUP and SIGCONT to every job in its table, then the shell ends.
+  action hangup = all {
+    Hangups, shellAlive,
+    job' = Jobs.mapBy(j => if (Set(Running, Stopped).contains(job.get(j)) and (inTable.get(j) or isFg(phase, j))) Done else job.get(j)),
+    code' = Jobs.mapBy(j => if (Set(Running, Stopped).contains(job.get(j)) and (inTable.get(j) or isFg(phase, j))) HungUp else code.get(j)),
+    shellAlive' = false, hungUp' = true,
+    late' = late, inTable' = inTable, reports' = reports, phase' = phase, drawn' = drawn, tty' = tty, lastExit' = lastExit,
+  }
+
+  // After the shell ended nothing happens.
+  action ended = all {
+    not(shellAlive),
+    job' = job, code' = code, late' = late, inTable' = inTable, reports' = reports, phase' = phase, drawn' = drawn,
+    tty' = tty, lastExit' = lastExit, shellAlive' = shellAlive, hungUp' = hungUp,
+  }
+
   action step = any {
+    ended,
+    hangup,
+    all { shellAlive, live },
+  }
+
+  action live = any {
     nondet j = oneOf(Jobs)
     any { launchFg(j), launchBg(j), fgCmd(j), bgCmd(j), jobEnds(j), stopBg(j) },
     nondet sig = oneOf(Set(2, 20))
@@ -165,10 +192,12 @@ module jobsModel {
   val oneOwner = (phase == Prompt implies tty == 0) and Jobs.forall(j => isFg(phase, j) implies tty == j)
   // A running foreground job always has the terminal, so its keys reach it.
   val fgOwnsTerminal = Jobs.forall(j => (isFg(phase, j) and job.get(j) == Running) implies tty == j)
-  // Ctrl+C and Ctrl+Z never end or stop the shell.
-  val shellSurvives = shellAlive
+  // Ctrl+C and Ctrl+Z never end or stop the shell; only a hangup does.
+  val shellSurvives = shellAlive or hungUp
+  // A hangup leaves no job of the shell's running or stopped.
+  val hangupEndsJobs = hungUp implies Jobs.forall(j => not(Set(Running, Stopped).contains(job.get(j))))
   // No zombie at a drawn prompt but one that ended after it was drawn.
-  val noZombieAtPrompt = drawn implies Jobs.forall(j => (inTable.get(j) and job.get(j) == Done) implies late.get(j))
+  val noZombieAtPrompt = (drawn and shellAlive) implies Jobs.forall(j => (inTable.get(j) and job.get(j) == Done) implies late.get(j))
   // Every finished job is reaped and reported exactly once; until then it is
   // in the table or the foreground.
   val reportedOnce = Jobs.forall(j => reports.get(j) <= 1)
@@ -180,7 +209,7 @@ module jobsModel {
 
 // For TLC, every state of three jobs, and the tests.
 module jobsAll {
-  import jobsModel(NJobs = 3).*
+  import jobsModel(NJobs = 3, Hangups = true).*
 
   // sleep 30, Ctrl+Z, fg, Ctrl+C: stopped (148), then interrupted (130), reported once.
   run stopFgInterruptTest =
@@ -198,6 +227,13 @@ module jobsAll {
       .expect(job.get(1) == Gone and reports.get(1) == 1 and reports.get(2) == 1)
 
   // Ctrl+C at the prompt reaches only the shell, which lives on.
+  // The pane closes with a stopped job, a background job and one in the
+  // foreground: all three are hung up and the shell ends.
+  run hangupTest =
+    init.then(launchBg(1)).then(reap).then(launchFg(2)).then(ctrlZ).then(fgReturns).then(reap)
+      .then(launchFg(3)).then(hangup)
+      .expect(not(shellAlive) and hangupEndsJobs and Jobs.forall(j => code.get(j) == HungUp))
+
   run ctrlCAtPromptTest =
     init.then(launchBg(1)).then(reap).then(promptKey(2)).then(promptKey(20))
       .expect(shellAlive and job.get(1) == Running)
@@ -205,5 +241,10 @@ module jobsAll {
 
 // For simulation and the replay on real processes: two jobs.
 module jobs {
-  import jobsModel(NJobs = 2).*
+  import jobsModel(NJobs = 2, Hangups = false).*
+}
+
+// The replay of a hangup after a random start: two jobs.
+module jobsHangup {
+  import jobsModel(NJobs = 2, Hangups = true).*
 }

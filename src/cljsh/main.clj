@@ -69,6 +69,12 @@
       (libc "tcsetattr" [:int :int :pointer] :int 0 0 quiet)
       (fn [] (libc "tcsetattr" [:int :int :pointer] :int 0 0 saved)))))
 
+(defn- hangup-on-exit!
+  "cljsh.exec/hangup-all! when anything ran; after a normal exit there is
+  nothing left to hang up."
+  []
+  (when-let [f (and (find-ns 'cljsh.exec) (resolve 'cljsh.exec/hangup-all!))] (f)))
+
 (defn- interactive! []
   ;; JLine 4 probes the terminal on start. Its grapheme-cluster probe prints
   ;; test emoji and reads the cursor twice: 57 ms of a 72 ms start here.
@@ -100,6 +106,9 @@
     (libc "setpgid" [:int :int] :int 0 0)
     (reset! st/shell-pgid (libc "getpgrp" [] :int))
     (libc "tcsetpgrp" [:int :int] :int 0 @st/shell-pgid)
+    ;; The pane closes (SIGHUP) or SIGTERM: bb runs its exit hooks, and this
+    ;; one hangs up every job, as bash does, so none outlives the shell.
+    (.addShutdownHook (Runtime/getRuntime) (Thread. ^Runnable hangup-on-exit!))
     (load-config!)
     (try ((requiring-resolve 'cljsh.repl/repl) term)
          (finally (.close ^org.jline.terminal.Terminal term)

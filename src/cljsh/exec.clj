@@ -457,6 +457,15 @@
     (px/kill (- g) px/SIGCONT))
   (reset! st/jobs (sorted-map)))
 
+(defn hangup-all!
+  "The pane closed or SIGTERM came (verify/quint/jobs.qnt, hangup): hang up
+  every job and the line that is running, so none outlives the shell."
+  []
+  (hangup-jobs!)
+  (doseq [g @st/current-pgids :when (pos-int? g)]
+    (px/kill (- g) 1)
+    (px/kill (- g) px/SIGCONT)))
+
 (defn run-shell-builtin [[cmd & args] _in]
   (case cmd
     "cd" (let [target (case (first args) nil (st/home) "-" (get @st/env "OLDPWD" @st/cwd) (st/resolve-path (first args)))]

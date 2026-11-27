@@ -17,7 +17,7 @@
             [cljsh.quint-traces :as q]
             [cljsh.state :as st]))
 
-(def budget {:seeds [1 2] :traces 15 :max-steps 24})
+(def budget {:seeds [1 2] :traces 15 :max-steps 24 :hangup-traces 8})
 
 (defn setup!
   "The shell's own setup (cljsh.main/interactive!): lead a process group,
@@ -70,6 +70,8 @@
       "launchBg" (let [before (set (map :pgid (vals @st/jobs)))]
                    (binding [*err* (java.io.StringWriter.)]
                      (exec/run-line (parse/parse "sleep 300 &") {:mode :interactive :src "sleep 300 &"}))
+                   ;; As cljsh.repl does after each line.
+                   (reset! st/current-pgids #{})
                    (assoc d :pg (assoc pg j (first (remove before (map :pgid (vals @st/jobs)))))))
       "ctrlC" (do (px/kill (- (owner)) px/SIGINT) d)
       ;; The terminal's own group gets the signal, as the kernel sends it: here the shell's.
@@ -79,7 +81,8 @@
                   d)
       "jobEnds" (do (px/kill (- g) px/SIGTERM) (wait-until #(#{"Z" "gone"} (proc-state g)) 1000) d)
       "stopBg" (do (px/kill (- g) px/SIGSTOP) (wait-until #(= "T" (proc-state g)) 1000) d)
-      "fgReturns" (let [code (deref fut 5000 :timeout)]
+      "fgReturns" (let [code (deref fut 5000 :timeout)
+                        _ (reset! st/current-pgids #{})]
                     (assoc d :fut nil :exit code))
       "reap" (let [ids (into {} (for [[id jb] @st/jobs] [id (:pgid jb)]))
                    lines (exec/reap-jobs!)
@@ -93,7 +96,12 @@
                 (when-not (#{"Z" "gone"} (proc-state g))
                   (wait-until #(and (= g (owner)) (not= "T" (proc-state g))) 2000))
                 (assoc d :fut f))
-      "bgCmd" (do (binding [*err* (java.io.StringWriter.)] (exec/bg! [(str (real-id g))])) d))))
+      "bgCmd" (do (binding [*err* (java.io.StringWriter.)] (exec/bg! [(str (real-id g))])) d)
+      ;; What the exit hook in cljsh.main runs on SIGHUP or SIGTERM.
+      "hangup" (do (exec/hangup-all!)
+                   (doseq [[_ g] pg :when g] (wait-until #(#{"Z" "gone"} (proc-state g)) 2000))
+                   d)
+      "ended" d)))
 
 (defn check
   "What differs between model state s and the real shell after action, or nil."
@@ -110,7 +118,10 @@
                    (and (= action "reap")
                         (not= (into (sorted-map) (for [[j n] (:reports s) :when (pos? n)] [j n]))
                               (into (sorted-map) (for [[j g] (:pg d) :let [n (+ (count (filter #{g} (:done d))) (get (:fg-done d) j 0))] :when (pos? n)] [j n]))))
-                   (conj [:reports {:quint (:reports s) :real (frequencies (:done d)) :fg (:fg-done d)}]))]
+                   (conj [:reports {:quint (:reports s) :real (frequencies (:done d)) :fg (:fg-done d)}])
+                   (= action "hangup")
+                   (into (for [[j g] (:pg d) :when (and g (= :Done (get (:job s) j)) (not (#{"Z" "gone"} (proc-state g))))]
+                           [:outlived {:job j :state (proc-state g)}])))]
     (when (seq problems) problems)))
 
 (defn cleanup! [d]
@@ -143,8 +154,9 @@
   (println "JOBS-MBT START")
   (setup!)
   (let [out (or (System/getenv "JOBS_MBT_OUT") "/dev/stdout")
-        results (vec (for [seed (:seeds budget)]
-                       (let [ts (q/traces "verify/quint/jobs.qnt" "jobs" (:traces budget) :seed seed :max-steps (:max-steps budget))]
+        results (vec (for [seed (:seeds budget)
+                           [main n] [["jobs" (:traces budget)] ["jobsHangup" (:hangup-traces budget)]]]
+                       (let [ts (q/traces "verify/quint/jobs.qnt" main n :seed seed :max-steps (:max-steps budget))]
                          {:seed seed :traces (count ts) :steps (reduce + (map (comp dec count) ts))
                           :actions (into (sorted-map) (frequencies (keep :action (mapcat rest ts))))
                           :divergences (vec (keep-indexed (fn [i t] (some-> (replay-trace t) (assoc :trace i))) ts))})))]

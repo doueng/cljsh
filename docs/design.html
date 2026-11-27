@@ -275,12 +275,12 @@ cat log.txt | (filter #(re-find #"ERROR" %)) | wc -l</code></pre>
 <h2>14. What done means</h2>
 <p>The design and your asks promised a shell you could use all day: what Nushell does with data, the programs you already run, and the habits your fish has. Each row below is one promise, the test that proves it, and its state. cljsh is done when every row says done.</p>
 <!-- checklist -->
-<p>12 of 26 done.</p>
+<p>16 of 26 done.</p>
 <table>
 <tr><th>item</th><th>what it means</th><th>state</th></tr>
 <tr><td colspan=3><i>Nushell's feature set</i></td></tr>
 <tr><td>Structured built-ins</td><td>ls, ps, df, du, find, open, http, sys, env, git-status, jj-status, jj-log and services return lazy seqs of maps <span class=dim>(builtins_test)</span></td><td>done</td></tr>
-<tr><td>Tables</td><td>a screen of rows, aligned in display columns: CJK and emoji take two, combining marks none <span class=dim>(table_test)</span></td><td><b>open</b></td></tr>
+<tr><td>Tables</td><td>a screen of rows, aligned in display columns: CJK and emoji take two, combining marks none <span class=dim>(table_test)</span></td><td>done</td></tr>
 <tr><td>Parsers</td><td>jc-style parse for df, ps, free, ls -l, git status, jj diff, herd status, mount, passwd, env, KEY=value; from json, csv, edn, toml <span class=dim>(builtins_test)</span></td><td>done</td></tr>
 <tr><td>Streaming</td><td>lazy seqs end to end; a slow seq streams until it ends or Ctrl+C; a million lines into Clojure within 2x of nu <span class=dim>(stream session, lines-into-clojure bench)</span></td><td><b>open</b></td></tr>
 <tr><td>Completion</td><td>commands, paths, Clojure symbols, keys of the value flowing in, per-command values <span class=dim>(complete session)</span></td><td>done</td></tr>
@@ -288,14 +288,14 @@ cat log.txt | (filter #(re-find #"ERROR" %)) | wc -l</code></pre>
 <tr><td>Job control</td><td>process groups, Ctrl+C, Ctrl+Z, fg, bg, jobs, reaping; a Clojure form with a trailing &amp; runs as a background job <span class=dim>(jobs.qnt, jobs MBT, jobctl session)</span></td><td><b>open</b></td></tr>
 <tr><td>Keys</td><td>fish's keys from an EDN keymap, every terminal encoding, bracketed paste, Ctrl+X Ctrl+E <span class=dim>(keys session, Rex keys)</span></td><td>done</td></tr>
 <tr><td>Config</td><td>init.clj with defalias, defcmd, set-prompt!; keymap.edn <span class=dim>(README, config/init.clj)</span></td><td>done</td></tr>
-<tr><td>Error display</td><td>one line, a caret under the word at fault, a guess; no raw ex-data in the message <span class=dim>(errors_test)</span></td><td><b>open</b></td></tr>
+<tr><td>Error display</td><td>one line, a caret under the word at fault, a guess; no raw ex-data in the message <span class=dim>(errors_test)</span></td><td>done</td></tr>
 <tr><td>Help</td><td>help, help NAME, help commands, help keys, describe <span class=dim>(help_test)</span></td><td>done</td></tr>
-<tr><td>Stdlib idioms</td><td>where, select, top, uniq, column, sum and the rest work as stages even where a program has the same name; lines takes text or lines <span class=dim>(std_test, exec_test)</span></td><td><b>open</b></td></tr>
+<tr><td>Stdlib idioms</td><td>where, select, top, uniq, column, sum and the rest work as stages even where a program has the same name; lines takes text or lines <span class=dim>(std_test, exec_test)</span></td><td>done</td></tr>
 <tr><td colspan=3><i>Interop with programs</i></td></tr>
 <tr><td>Pipes and redirection</td><td>program pipes in the kernel, values to bytes by three rules, redirection, &amp;&amp;, ||, FOO=bar cmd, $? <span class=dim>(exec_test, pipeline properties, pipeline.qnt)</span></td><td>done</td></tr>
 <tr><td>Your fish habits</td><td>.. and ... climb folders, z jumps through zoxide, Ctrl+O and Tab at an empty prompt walk the folder history <span class=dim>(fish-habits session)</span></td><td><b>open</b></td></tr>
 <tr><td colspan=3><i>Daily-driver robustness</i></td></tr>
-<tr><td>Signals</td><td>closing the pane (SIGHUP) or SIGTERM hangs up the jobs and ends the shell; SIGPIPE ends a pipeline quietly <span class=dim>(hangup session)</span></td><td><b>open</b></td></tr>
+<tr><td>Signals</td><td>closing the pane (SIGHUP) or SIGTERM hangs up the jobs and ends the shell; SIGPIPE ends a pipeline quietly <span class=dim>(hangup_session.py, jobs.qnt hangup, jobs MBT)</span></td><td>done</td></tr>
 <tr><td>Terminal modes</td><td>the modes cljsh started with come back before each prompt and after exit <span class=dim>(type-ahead session)</span></td><td>done</td></tr>
 <tr><td>Resizing</td><td>after the window changes size the next table fits the new width <span class=dim>(resize session)</span></td><td><b>open</b></td></tr>
 <tr><td>Unicode width</td><td>tables and the prompt measure display columns <span class=dim>(table_test, prompt_test)</span></td><td><b>open</b></td></tr>
