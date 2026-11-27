@@ -23,6 +23,7 @@
 (defonce interrupt-hook (atom nil)) ; fn called on Ctrl+C while evaluating
 (defonce current-pgids (atom #{}))  ; process groups of the line being run
 (defonce prompt-fn (atom nil))      ; user prompt: (fn [] string)
+(defonce dirs (atom {:back [] :fwd []})) ; folder history (cljsh.dirs)
 (defonce keymap (atom nil))         ; a future of cljsh.keymap/prepare, started by main
 
 (defn home [] (or (get @env "HOME") (System/getProperty "user.home")))

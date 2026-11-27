@@ -37,12 +37,14 @@
   "ctrl+r" "history-incremental-search-backward"
   "ctrl+l" :clear-screen
   "ctrl+z" :nothing
+  "ctrl+o" :prevd-if-empty    "tab" :nextd-if-empty
   "ctrl+x ctrl+e" :edit-in-editor "alt+e" :edit-in-editor "alt+v" :edit-in-editor
   "alt+space" :nothing}
  ;; vi normal mode keeps JLine's vi keys; these are added.
  :normal
  {"ctrl+r" "history-incremental-search-backward"
   "ctrl+l" :clear-screen
+  "ctrl+o" :prevd-if-empty "tab" :nextd-if-empty
   "ctrl+p" :up "up" :up "k" :up
   "ctrl+n" :down "down" :down "j" :down
   "ctrl+x ctrl+e" :edit-in-editor "alt+e" :edit-in-editor "alt+v" :edit-in-editor

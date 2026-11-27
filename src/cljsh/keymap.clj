@@ -12,7 +12,9 @@
   "Actions cljsh.repl does itself, outside cljsh.edit: they need the terminal."
   {:clear-screen "clear the screen and redraw the prompt"
    :edit-in-editor "edit the line in $VISUAL or $EDITOR"
-   :nothing "do nothing (Alt+Space is the Rex prefix)"})
+   :nothing "do nothing (Alt+Space is the Rex prefix)"
+   :prevd-if-empty "at an empty prompt, back to the folder before (prevd)"
+   :nextd-if-empty "at an empty prompt, forward a folder (nextd); else complete"})
 
 (defn user-file []
   (str (or (get @st/env "XDG_CONFIG_HOME") (str (st/home) "/.config")) "/cljsh/keymap.edn"))

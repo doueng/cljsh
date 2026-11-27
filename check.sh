@@ -76,6 +76,14 @@ if [ -r "$HOME/.guix-home/setup-environment" ]; then
   echo 'stripped env ok'
 fi
 
+echo '== your fish habits'
+# Ctrl+O and Tab at an empty prompt walk the folder history, .. climbs, !!
+# and !$ recall the last line and its last word, Tab elsewhere completes.
+out=$(python3 -I bench/pty.py script '\u00a0  ' test/session/fish_habits.json -- bb -cp src -m cljsh.main)
+n=$(grep -cF $'\e[0 qBANG-OUT' <<<"$out" || true)
+if [ "$n" != 3 ]; then echo "fish habits: !! and !\$ ran $n of 3 times"; exit 1; fi
+echo 'fish habits ok'
+
 echo '== resize'
 # After the window shrinks (SIGWINCH) the next table fits the new width.
 python3 -I bench/pty.py script '\u00a0  ' test/session/resize.json -- bb -cp src -m cljsh.main | python3 -I test/resize_check.py

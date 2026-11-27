@@ -1,0 +1,21 @@
+[
+ {"sleep": 1.0, "send": "cd /tmp\r", "sleep": 0.3},
+ {"send": "cd /gnu\r", "sleep": 0.4},
+ {"send": "\u000f", "sleep": 0.5},
+ {"send": "echo AT-$PWD\r", "expect": "AT-/tmp", "timeout": 5},
+ {"sleep": 0.3, "send": "\t", "sleep": 0.5},
+ {"send": "echo FWD-$PWD\r", "expect": "FWD-/gnu", "timeout": 5},
+ {"sleep": 0.3, "send": "..\r", "sleep": 0.4},
+ {"send": "echo UP-$PWD\r", "expect": "UP-/\r", "timeout": 5},
+ {"sleep": 0.3, "send": "echo BANG-OUT\r", "sleep": 0.4},
+ {"send": "!", "sleep": 0.2},
+ {"send": "!", "sleep": 0.2},
+ {"send": "\r", "sleep": 0.4},
+ {"send": "echo !", "sleep": 0.2},
+ {"send": "$", "sleep": 0.2},
+ {"send": "\r", "sleep": 0.4},
+ {"send": "ech", "sleep": 0.3},
+ {"send": "\t", "sleep": 0.5},
+ {"send": "TAB-OK\r", "expect": "TAB-OK\r\n", "timeout": 5},
+ {"sleep": 0.3, "send": "exit\r", "sleep": 0.3}
+]

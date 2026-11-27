@@ -5,7 +5,9 @@
   thread. A pipeline whose last stage is a program owns the terminal while it
   runs, so Ctrl+C and Ctrl+Z reach only it."
   (:require [babashka.fs :as fs]
+            [babashka.process :as p]
             [clojure.edn :as edn]
+            [cljsh.dirs :as dirs]
             [clojure.string :as str]
             [cljsh.parse :as parse]
             [cljsh.posix :as px]
@@ -104,7 +106,8 @@
 
 (def shell-builtins
   "Commands that must run inside the shell itself."
-  #{"cd" "exit" "jobs" "fg" "bg" "export" "unset" "pwd" "source" "alias" "history" "nrepl"})
+  #{"cd" "exit" "jobs" "fg" "bg" "export" "unset" "pwd" "source" "alias" "history" "nrepl"
+    "prevd" "nextd" "dirh" "z"})
 
 (defn- read-arg
   "An argument for a Clojure function stage: a number, keyword or boolean
@@ -134,7 +137,7 @@
   ([name values-in?]
    (cond
      (str/starts-with? name "^") (let [n (subs name 1)] {:kind :external :name n :path (which n)})
-     (shell-builtins name) {:kind :shell :name name}
+     (or (shell-builtins name) (dirs/dots name)) {:kind :shell :name name}
      (contains? @st/commands name) {:kind :command :name name :sym (get @st/commands name)}
      :else (let [v (when values-in? (user-fn name true))
                  p (when-not v (which name))
@@ -466,14 +469,48 @@
     (px/kill (- g) 1)
     (px/kill (- g) px/SIGCONT)))
 
+(defn- set-cwd!
+  "Makes target the shell's folder; nil."
+  [target]
+  (swap! st/env assoc "OLDPWD" @st/cwd "PWD" target)
+  (reset! st/cwd target)
+  (px/chdir target)
+  nil)
+
+(defn cd!
+  "cd: to target (a path as typed), remembered in the folder history and,
+  when zoxide is installed, in zoxide's database for z."
+  [cmd target]
+  (let [target (st/resolve-path target)]
+    (when-not (fs/directory? target) (throw (ex-info (str cmd ": no such directory: " target) {:exit 1})))
+    (when (not= target @st/cwd)
+      (swap! st/dirs #(dissoc (dirs/visit (assoc % :cwd @st/cwd) target) :cwd))
+      (when (which "zoxide")
+        (future (try (p/sh {:dir target} "zoxide" "add" "--" target) (catch Exception _ nil)))))
+    (set-cwd! target)))
+
+(defn- walk-dirs!
+  "prevd and nextd: one folder back or forward in the folder history."
+  [cmd f]
+  (if-let [d (f (assoc @st/dirs :cwd @st/cwd))]
+    (do (reset! st/dirs (dissoc d :cwd)) (set-cwd! (:cwd d)))
+    (throw (ex-info (str cmd ": no folder " (if (= cmd "prevd") "back" "forward")) {:exit 1}))))
+
 (defn run-shell-builtin [[cmd & args] _in]
   (case cmd
-    "cd" (let [target (case (first args) nil (st/home) "-" (get @st/env "OLDPWD" @st/cwd) (st/resolve-path (first args)))]
-           (when-not (fs/directory? target) (throw (ex-info (str "cd: no such directory: " target) {:exit 1})))
-           (swap! st/env assoc "OLDPWD" @st/cwd "PWD" target)
-           (reset! st/cwd target)
-           (px/chdir target)
-           nil)
+    "cd" (cd! "cd" (case (first args) nil (st/home) "-" (get @st/env "OLDPWD" @st/cwd) (first args)))
+    "prevd" (walk-dirs! cmd dirs/prev)
+    "nextd" (walk-dirs! cmd dirs/next)
+    "dirh" (let [{:keys [back fwd]} @st/dirs]
+             (concat (for [d back] {:dir d :where :back}) [{:dir @st/cwd :where :here}]
+                     (for [d (rseq (vec fwd))] {:dir d :where :forward})))
+    "z" (if (empty? args)
+          (cd! "z" (st/home))
+          (let [_ (when-not (which "zoxide") (throw (ex-info "z: needs zoxide on PATH" {:exit 127})))
+                r (apply p/sh {:dir @st/cwd} "zoxide" "query" "--exclude" @st/cwd "--" args)]
+            (if (and (zero? (:exit r)) (seq (str/trim (:out r))))
+              (cd! "z" (str/trim (:out r)))
+              (throw (ex-info (str "z: no match for " (str/join " " args)) {:exit 1})))))
     "pwd" @st/cwd
     "exit" (if (may-exit?)
              (throw (ex-info "exit" {:cljsh/exit (or (some-> (first args) parse-long) @st/last-exit)}))
@@ -491,4 +528,6 @@
               (let [[k v] (str/split (str/join " " args) #"=" 2)] (swap! st/aliases assoc k v) nil))
     "source" (do (load-file (st/resolve-path (first args))) nil)
     "history" ((requiring-resolve 'cljsh.repl/history-table))
-    "nrepl" ((requiring-resolve 'cljsh.repl/start-nrepl!) (some-> (first args) parse-long))))
+    "nrepl" ((requiring-resolve 'cljsh.repl/start-nrepl!) (some-> (first args) parse-long))
+    ;; .. and ...: up one folder per dot after the first.
+    (cd! cmd (dirs/dots cmd))))

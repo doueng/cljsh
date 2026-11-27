@@ -227,6 +227,17 @@
     (= a :nothing) (reify Widget (apply [_] true))
     (= a :clear-screen) (reify Widget (apply [_] (.callWidget r LineReader/CLEAR_SCREEN) true))
     (= a :edit-in-editor) (reify Widget (apply [_] (edit-in-editor! r t) true))
+    ;; Your fish's Ctrl+O and Tab: at an empty prompt, a folder back or
+    ;; forward; elsewhere Ctrl+O does nothing and Tab completes.
+    (#{:prevd-if-empty :nextd-if-empty} a)
+    (reify Widget
+      (apply [_]
+        (let [b (.getBuffer r)]
+          (if (zero? (.length b))
+            (do (.write b ^CharSequence (if (= a :prevd-if-empty) "prevd" "nextd"))
+                (.callWidget r LineReader/ACCEPT_LINE))
+            (when (= a :nextd-if-empty) (.callWidget r LineReader/COMPLETE_WORD))))
+        true))
     :else
     (reify Widget
       (apply [_]
@@ -302,6 +313,8 @@
               (.highlighter highlighter)
               (.variable LineReader/HISTORY_FILE (java.nio.file.Paths/get hist (into-array String [])))
               (.variable LineReader/HISTORY_SIZE (int 10000))
+              ;; Ctrl+O and Tab at an empty prompt run these: not history.
+              (.variable LineReader/HISTORY_IGNORE "prevd:nextd")
               (.variable LineReader/SECONDARY_PROMPT_PATTERN "\u00a0. ")
               (.variable "ambiguous-binding" (long 10))
               (.build))
@@ -339,7 +352,7 @@
             (do
               (emit! t cursor-command)
               (reset! ran? (not (str/blank? line)))
-              (when (find-ns 'cljsh.history) (history-add! line))
+              (when (and (find-ns 'cljsh.history) (not (#{"prevd" "nextd"} line))) (history-add! line))
               (let [res (run-guarded line t)]
                 (cond
                   (and (instance? clojure.lang.ExceptionInfo res) (contains? (ex-data res) :cljsh/exit))
