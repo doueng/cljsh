@@ -201,7 +201,7 @@
         editor (or (some #(not-empty (get @st/env %)) ["VISUAL" "EDITOR"]) "vi")]
     (try
       (spit f (str (.getBuffer r)))
-      (emit! t (str "\n" cursor-command))
+      (emit! t cursor-command)
       (prompt/restore-tty!)
       (run-line (parse-line (str editor " '" (.getPath f) "'")) {:mode :interactive :emit (fn [_])})
       (take-tty!)
@@ -209,8 +209,9 @@
       (emit! t cursor-insert)
       (let [s (str/replace (slurp f) #"\n+$" "")]
         (set-buffer! r {:buf s :cur (count s)}))
+      ;; The editor drew on the alternate screen, so JLine's picture of
+      ;; the line still holds: redisplay just changes what changed.
       (finally (.delete f)
-               (.callWidget r LineReader/REDRAW_LINE)
                (.callWidget r LineReader/REDISPLAY)))))
 
 (defn- action-widget
@@ -262,6 +263,12 @@
       (when-not (.get widgets wname) (.put widgets wname (action-widget r t es a)))
       (doseq [^KeyMap m maps s seqs]
         (.bind m (Reference. wname) ^CharSequence s)))
+    ;; A chord's first key bound alone (JLine binds Ctrl+X) would end the
+    ;; chord after 10 ms: unbind it, so Ctrl+X waits for Ctrl+E as in fish.
+    (doseq [[maps tbl] [[[viins emacs] :insert] [[vicmd] :normal]]
+            s (get-in km [:leads tbl])
+            ^KeyMap m maps]
+      (.unbind m ^CharSequence s))
     ;; Enter by the paren rule (cljsh.edit/enter): in open Clojure a new
     ;; indented line; on a blank line close the forms and run.
     (.put widgets "cljsh-enter"

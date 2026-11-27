@@ -36,3 +36,13 @@
     (is (= "cljsh-accept-suggestion-and-run" (get-in m [:insert "ctrl+f"])))
     (is (not (contains? (:insert m) "ctrl+t")))
     (is (= :yank (get-in m [:insert "ctrl+y"])))))
+
+(deftest a-chord-lead-waits-for-the-next-key
+  ;; Found in a Rex pane: Ctrl+X then Ctrl+E typed apart never matched,
+  ;; since JLine binds Ctrl+X alone and waits only 10 ms after it.
+  (let [bs [["ctrl+x ctrl+e" :edit-in-editor (k/sequences "ctrl+x ctrl+e")]
+            ["ctrl+a" :beginning-of-line (k/sequences "ctrl+a")]]]
+    (is (some #{"\u0018"} (keymap/chord-leads bs)))
+    (is (= (set (k/sequences "ctrl+x")) (set (keymap/chord-leads bs))))
+    (is (empty? (keymap/chord-leads (conj bs ["ctrl+x" :nothing (k/sequences "ctrl+x")])))
+        "a lead bound on its own stays bound")))
