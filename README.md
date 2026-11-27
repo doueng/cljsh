@@ -25,7 +25,10 @@ processes and job control. Design: docs/design.html
 - Program to program is a kernel pipe. Program into Clojure is a lazy seq of
   lines. Clojure into a program is text: strings as is, seqs as lines, maps
   as JSON lines.
-- A seq of maps prints as a table of at most one screen; `*1 *2 *3 *e` as in a REPL.
+- A seq of maps prints as a table of at most one screen; a slow seq streams as it
+  comes (`tail -f log | (filter ...)`); `*1 *2 *3 *e` as in a REPL.
+- Tab after `:` offers the keys of the value flowing in, known from the
+  commands before it: `ls | (filter #(> (:s` offers `:size`.
 - Ctrl+C stops the foreground job (or interrupts Clojure); Ctrl+Z stops a job;
   `jobs`, `fg`, `bg`. With jobs left, the first `exit` warns and the second
   hangs them up.

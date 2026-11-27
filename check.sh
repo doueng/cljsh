@@ -51,6 +51,11 @@ echo '== streaming'
 python3 -I bench/pty.py script '\u00a0  ' test/session/stream.json -- bb -cp src -m cljsh.main >/dev/null
 echo 'streaming ok'
 
+echo '== value-aware completion'
+# Tab after : offers the keys of what flows in: ls's, before it ran.
+python3 -I bench/pty.py script '\u00a0  ' test/session/complete.json -- bb -cp src -m cljsh.main >/dev/null
+echo 'completion ok'
+
 # cljsh in a pane of a throwaway Rex server (builds Rex through Guix once).
 if [ -n "${REX:-}" ]; then
   echo '== Rex pane'

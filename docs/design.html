@@ -245,6 +245,7 @@ cat log.txt | (filter #(re-find #"ERROR" %)) | wc -l</code></pre>
 <tr><td>prompt: 🐟, a no-break-space cell marker, the folder in bold magenta, a second line</td><td>the same prompt, and the markers Rex looks for</td></tr>
 <tr><td>autosuggestions, Ctrl+F accepts</td><td>JLine's history autosuggestion, Ctrl+F accepts</td></tr>
 <tr><td>Ctrl+R history search</td><td>JLine's history search</td></tr>
+<tr><td>Tab completes commands, paths and options</td><td>commands, paths and Clojure symbols; after <code>:</code> the keys of the value flowing in, known before anything runs: in <code>ls | (filter #(> (:s</code> Tab offers <code>:size</code>, through stages that keep rows, such as filter, sort-by and take, and in <code>(->> (ps) …)</code>; then the keys of <code>*1</code>. <code>cd</code> offers folders, and parse, from, to, http, fg and help their own values</td></tr>
 <tr><td>Up and Down recall lines that start with what you typed</td><td>the same, from cljsh's own copy of the history (bb cannot call JLine's); in a multi-line buffer they move between its lines first</td></tr>
 <tr><td>Enter on an open quote or a trailing pipe continues the line</td><td>the same; in Clojure, Enter inside an open form starts a new line indented under it, and Enter on a blank line closes every form where its indentation ends, as parinfer does, and runs it</td></tr>
 <tr><td>exit with jobs left warns once; the next exit hangs them up</td><td>the same, for exit and Ctrl+D</td></tr>

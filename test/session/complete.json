@@ -1,0 +1,1 @@
+[{"sleep": 0.6}, {"send": "ls | (map :si"}, {"sleep": 0.2}, {"send": "\t"}, {"expect": ":size ", "timeout": 10}]
