@@ -33,10 +33,17 @@ processes and job control. Design: docs/design.html
   commands before it: `ls | (filter #(> (:s` offers `:size`.
 - Ctrl+C stops the foreground job (or interrupts Clojure); Ctrl+Z stops a job;
   `jobs`, `fg`, `bg`. With jobs left, the first `exit` warns and the second
-  hangs them up.
+  hangs them up; closing the pane (SIGHUP) or SIGTERM hangs them up too.
+  `(form) &`, or a pipeline ending in Clojure with `&`, is a Clojure job on a
+  thread: reported at the next prompt with its value in `*1`; `fg` waits for
+  it and Ctrl+C interrupts it, but it cannot be stopped.
+- Folders as in your fish: `cd -`, `..` and `...` climb, `prevd`, `nextd` and
+  `dirh` walk the folder history, Ctrl+O and Tab at an empty prompt do too,
+  and `z WORDS` jumps through zoxide, which every `cd` feeds.
 - Keys are fish's: Ctrl+A/E, Ctrl+B/F, Alt+B/F, Ctrl+W, Alt+D, Ctrl+U/K, Ctrl+Y
   and Alt+Y, Ctrl+R, Ctrl+P/N, Ctrl+D, Ctrl+C, Alt+Enter or Shift+Enter for a
-  new line, Alt+Up/Down for history words, Alt+. for the last argument, Ctrl+X
+  new line, Alt+Up/Down for history words, Alt+. for the last argument, `!!`
+  and `!$` (typed: the last line, its last word), Ctrl+X
   Ctrl+E or Alt+E to edit the line in $VISUAL, Ctrl+L, in vi insert mode (or
   emacs mode). `help keys` lists them; ~/.config/cljsh/keymap.edn rebinds them
   over src/cljsh/keymap.edn. Every terminal encoding is bound (legacy, xterm,
@@ -59,22 +66,25 @@ find-text transpose length each flatten-rows window` take the rows last:
     (->> (ps) (top 5 :mem) (column :name))
 
 A keyword is a stage too, nushell's `get`: `ls | :name` is the column,
-`ls | first | :size` the field. `help`, `help NAME`, `help commands`; `ls | describe`. Errors point at the
-word at fault and suggest close names.
+`ls | first | :size` the field. `help`, `help NAME`, `help commands`;
+`ls | describe`. Errors point at the word at fault and suggest close names.
+Tables measure display columns, so CJK and emoji line up.
 
 ## Config
 
 ~/.config/cljsh/init.clj is Clojure: `defalias`, `defcmd`, `set-prompt!`.
 See config/init.clj. ~/.config/cljsh/keymap.edn rebinds keys, for example
 `{:insert {"ctrl+f" "cljsh-accept-suggestion-and-run"} :editing-mode :vi}`.
-History is ~/.local/share/cljsh/history. `nrepl` starts
+History is ~/.local/share/cljsh/history. Started from a stripped
+environment (a Rex autostart), cljsh loads the Guix session's variables, as
+your fish config does. `nrepl` starts
 an nREPL server in the shell for live redefinition from your editor.
 
 ## Run, test, measure
 
     bin/cljsh                # interactive
     bin/cljsh -c 'ls | (count)'
-    ./check.sh               # tests, a pty session, benchmarks and budgets
+    ./check.sh               # tests, pty sessions, a day in the life, Quint, benchmarks
     QUICK=1 ./check.sh
     REX=1 ./check.sh         # also run cljsh in a throwaway Rex server's pane
 
@@ -85,12 +95,14 @@ benchmark run.
 ## Formal model
 
 verify/quint holds Quint models of the shell: editor.qnt (buffer, cursor,
-kill ring, yank, Up/Down history search, multi-line), reader.qnt (the paren
-rule and Enter), jobs.qnt (process groups, terminal ownership, Ctrl+C and
-Ctrl+Z, fg, bg, reaping and reports) and pipeline.qnt (the value-to-bytes
-boundary, backpressure, early exit, SIGPIPE). Their invariants include: the
-cursor stays in the buffer, one group owns the terminal, Ctrl+C never ends the
-shell, no zombie at a prompt, each finished job is reported once, and a
+kill ring, yank, Up/Down history search, multi-line, !! and !$), reader.qnt
+(the paren rule and Enter), jobs.qnt (process groups, terminal ownership,
+Ctrl+C and Ctrl+Z, fg, bg, reaping and reports, Clojure jobs on threads, the
+pane closing) and pipeline.qnt (the value-to-bytes boundary, backpressure,
+early exit, SIGPIPE, and how a command word resolves). Their invariants
+include: the cursor stays in the buffer, one group owns the terminal, Ctrl+C
+never ends the shell, no zombie at a prompt, each finished job is reported
+once, a Clojure job is never stopped, a hangup leaves no job running, and a
 consumer that stops early ends the pipeline without failing it.
 
     bb verify:quint            # typecheck, tests, simulation, then TLC (checks.edn)

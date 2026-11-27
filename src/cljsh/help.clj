@@ -8,9 +8,13 @@
 (def shell-docs
   {"cd" "cd [DIR]: change folder; cd - goes back, cd alone goes home."
    "exit" "exit [CODE]: leave cljsh. With jobs left the first exit warns; the second hangs them up."
-   "jobs" "jobs: the background and stopped jobs, as maps."
-   "fg" "fg [%N]: bring a job to the foreground."
+   "jobs" "jobs: the background and stopped jobs, as maps; finished ones are reported first."
+   "fg" "fg [%N]: bring a job to the foreground; a Clojure job's value is printed."
    "bg" "bg [%N]: let a stopped job run in the background."
+   "prevd" "prevd: back to the folder before, in the folder history (Ctrl+O at an empty prompt)."
+   "nextd" "nextd: forward in the folder history (Tab at an empty prompt)."
+   "dirh" "dirh: the folder history, as maps."
+   "z" "z WORDS: jump to the folder zoxide ranks first for WORDS; every cd feeds it."
    "export" "export NAME=VALUE ...: set environment variables for programs."
    "unset" "unset NAME ...: remove environment variables."
    "pwd" "pwd: the folder you are in."
@@ -33,6 +37,8 @@
   lines; out of Clojure strings, lines or JSON.
   Enter in an open form indents; Enter on a blank line closes the forms and runs.
   Tab after : offers the keys of the value flowing in. *1 *2 *3 *e as in a REPL.
+  A | :key stage gets a field or a column: ls | :name. (form) & is a Clojure job.
+  .. and ... climb folders; prevd, nextd, z; !! and !$ as in your fish.
 
   help commands   every command and function, with its doc
   help keys       every key and what it does (~/.config/cljsh/keymap.edn)
