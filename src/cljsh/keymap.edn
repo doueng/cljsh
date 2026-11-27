@@ -1,0 +1,48 @@
+;; cljsh's default keys, fish's emacs-style defaults in vi insert mode as fish's
+;; vi mode has them. ~/.config/cljsh/keymap.edn is merged over this file, so it
+;; needs only what you change; a key bound to nil is unbound.
+;;
+;; A key is a chord such as ctrl+a, alt+., shift+enter or ctrl+left, or chords
+;; in a row: "ctrl+x ctrl+e". cljsh binds every byte sequence terminals send
+;; for it (legacy, xterm and the kitty keyboard protocol, cljsh.keys).
+;; A keyword is a cljsh action (help keys lists them); a string is a JLine
+;; widget by name, such as "clear-screen" or "complete-word".
+;;
+;; Inside the Rex window, bare Ctrl+h/j/k/l move focus unless keyleader's
+;; :terminal :keeps rule gives the key to cljsh (desktop/configs/keybindings/
+;; leader.edn in ~/guix), and Alt+Space is the Rex prefix.
+{:editing-mode :vi                       ; or :emacs
+ :insert
+ {"ctrl+a" :beginning-of-line  "home" :beginning-of-line
+  "ctrl+e" :end-of-line        "end" :end-of-line
+  "ctrl+b" :backward-char
+  "ctrl+f" :forward-char       ; at the end, takes the autosuggestion
+  "alt+b" :backward-word       "ctrl+left" :backward-word   "alt+left" :backward-word
+  "alt+f" :forward-word        "ctrl+right" :forward-word   "alt+right" :forward-word
+  "ctrl+w" :backward-kill-word "alt+backspace" :backward-kill-word "ctrl+backspace" :backward-kill-word
+  "alt+d" :kill-word
+  "ctrl+u" :backward-kill-line
+  "ctrl+k" :kill-line
+  "ctrl+y" :yank               "alt+y" :yank-pop
+  "ctrl+t" :transpose-chars
+  "alt+u" :upcase-word         "alt+c" :capitalize-word
+  "ctrl+d" :delete-or-exit     "delete" :delete-char
+  "ctrl+c" :cancel
+  "ctrl+p" :up                 "up" :up
+  "ctrl+n" :down               "down" :down
+  "alt+up" :history-token-up   "alt+down" :history-token-down
+  "alt+." :last-argument
+  "alt+enter" :insert-newline  "shift+enter" :insert-newline
+  "ctrl+r" "history-incremental-search-backward"
+  "ctrl+l" :clear-screen
+  "ctrl+z" :nothing
+  "ctrl+x ctrl+e" :edit-in-editor "alt+e" :edit-in-editor "alt+v" :edit-in-editor
+  "alt+space" :nothing}
+ ;; vi normal mode keeps JLine's vi keys; these are added.
+ :normal
+ {"ctrl+r" "history-incremental-search-backward"
+  "ctrl+l" :clear-screen
+  "ctrl+p" :up "up" :up "k" :up
+  "ctrl+n" :down "down" :down "j" :down
+  "ctrl+x ctrl+e" :edit-in-editor "alt+e" :edit-in-editor "alt+v" :edit-in-editor
+  "alt+space" :nothing}}

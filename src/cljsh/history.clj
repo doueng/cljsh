@@ -1,5 +1,5 @@
 (ns cljsh.history
-  "The lines you ran, oldest first, for Up and Down prefix search and the
+  "The lines you ran, oldest first, for Up and Down prefix search (cljsh.edit) and the
   history built-in. JLine keeps its own history for Ctrl+R and writes it to
   the file, but bb does not let code call JLine's History, so cljsh reads
   that file once, on first use, and then appends each line it runs."
@@ -45,11 +45,3 @@
   (when (and @entries (not (str/blank? line)) (not= line (peek @entries)))
     (swap! entries conj line)))
 
-(defn search
-  "The next history line, from index idx going :up (older) or :down,
-  that starts with prefix and is not skip: [index line], or nil."
-  [hist prefix skip idx dir]
-  (let [idxs (if (= dir :up) (range (dec idx) -1 -1) (range (inc idx) (count hist)))]
-    (first (for [i idxs :let [e (nth hist i)]
-                 :when (and (str/starts-with? e prefix) (not= e skip))]
-             [i e]))))

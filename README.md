@@ -32,6 +32,15 @@ processes and job control. Design: docs/design.html
 - Ctrl+C stops the foreground job (or interrupts Clojure); Ctrl+Z stops a job;
   `jobs`, `fg`, `bg`. With jobs left, the first `exit` warns and the second
   hangs them up.
+- Keys are fish's: Ctrl+A/E, Ctrl+B/F, Alt+B/F, Ctrl+W, Alt+D, Ctrl+U/K, Ctrl+Y
+  and Alt+Y, Ctrl+R, Ctrl+P/N, Ctrl+D, Ctrl+C, Alt+Enter or Shift+Enter for a
+  new line, Alt+Up/Down for history words, Alt+. for the last argument, Ctrl+X
+  Ctrl+E or Alt+E to edit the line in $VISUAL, Ctrl+L, in vi insert mode (or
+  emacs mode). `help keys` lists them; ~/.config/cljsh/keymap.edn rebinds them
+  over src/cljsh/keymap.edn. Every terminal encoding is bound (legacy, xterm,
+  kitty CSI u), and pastes arrive as text (bracketed paste). In the Rex
+  window bare Ctrl+H/J/K/L move focus, except keys keyleader's
+  `:terminal :keeps` gives cljsh (Ctrl+L); Alt+Space is the Rex prefix.
 - Enter inside an open Clojure form starts an indented line; Enter on a blank
   line closes the forms by their indentation (parinfer style) and runs them.
   Up and Down recall history lines that start with what you typed.

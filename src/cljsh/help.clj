@@ -18,7 +18,7 @@
    "alias" "alias [NAME=LINE]: list aliases, or make one; (defalias name line) in config."
    "history" "history: the lines you ran, oldest first, as {:index :command}."
    "nrepl" "nrepl [PORT]: start an nREPL server in this shell for your editor."
-   "help" "help [NAME|commands]: this help."})
+   "help" "help [NAME|commands|keys]: this help."})
 
 (def overview
   "cljsh: a shell with Clojure syntax that passes data between commands.
@@ -35,6 +35,7 @@
   Tab after : offers the keys of the value flowing in. *1 *2 *3 *e as in a REPL.
 
   help commands   every command and function, with its doc
+  help keys       every key and what it does (~/.config/cljsh/keymap.edn)
   help NAME       one of them; describe VALUE says what a value is
   Config: ~/.config/cljsh/init.clj (defalias, defcmd, set-prompt!).")
 
@@ -67,14 +68,26 @@
    (for [s (std-names)] {:name (str s) :kind :std :doc (first-line (:doc (var-doc (requiring-resolve (symbol "cljsh.std" (str s))))))})
    (for [[n e] (sort @st/aliases)] {:name n :kind :alias :doc (str "→ " e)})))
 
+(defn keys-table
+  "Every bound key: its mode, the key, the action and what it does."
+  []
+  (let [km (:keymap ((requiring-resolve 'cljsh.keymap/load-keymap)))
+        docs (merge @(requiring-resolve 'cljsh.edit/actions) @(requiring-resolve 'cljsh.keymap/glue-actions))]
+    (for [tbl [:insert :normal]
+          [k a] (sort-by key (get km tbl))]
+      {:mode (if (= :insert tbl) (if (= :emacs (:editing-mode km)) :emacs :insert) :normal)
+       :key k :action a :doc (if (keyword? a) (get docs a "unknown action") "JLine widget")})))
+
 (defn help
   "help: the rules and how to learn more. help NAME: the doc of a command,
-  function, alias or program. help commands: all of them as a table."
+  function, alias or program. help commands: all of them as a table. help
+  keys: the keymap (~/.config/cljsh/keymap.edn over cljsh's defaults)."
   [& [topic]]
   (let [n (some-> topic str (str/replace #"^:" ""))]
     (cond
       (nil? n) overview
       (= n "commands") (commands)
+      (= n "keys") (keys-table)
       (shell-docs n) (shell-docs n)
       (contains? @st/aliases n) (str n " is an alias for: " (get @st/aliases n))
       (command-var n) (let [{:keys [doc arglists]} (var-doc (command-var n))]

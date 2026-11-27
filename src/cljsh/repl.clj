@@ -1,5 +1,6 @@
 (ns cljsh.repl
-  "The interactive loop: JLine 4 for editing (vi keys, history, completion,
+  "The interactive loop: JLine 4 for editing (vi keys with fish's emacs keys
+  in insert mode from cljsh.keymap, cljsh.edit's actions, history, completion,
   highlighting, autosuggestions), the fish prompt and T223 cursor rules,
   then classify, evaluate or run, and print."
   (:require [clojure.string :as str]
@@ -27,18 +28,13 @@
 (def ^:private resume-report (lazy cljsh.resume/report))
 (def ^:private may-exit? (lazy cljsh.exec/may-exit?))
 (def ^:private hangup-jobs! (lazy cljsh.exec/hangup-jobs!))
-(def ^:private classify (lazy cljsh.parse/classify))
 (def ^:private history-lines (lazy cljsh.history/lines))
 (def ^:private history-add! (lazy cljsh.history/add!))
-(def ^:private history-search (lazy cljsh.history/search))
-(def ^:private pi-close (lazy cljsh.parinfer/close))
-(def ^:private pi-analyze (lazy cljsh.parinfer/analyze))
-(def ^:private pi-indent (lazy cljsh.parinfer/indent))
 
 (defn preload!
   "Loads everything the first line needs, off the main thread."
   []
-  (reset! preloaded (future (try (require 'cljsh.run 'cljsh.complete 'cljsh.table 'cljsh.parinfer) (catch Throwable _ nil)))))
+  (reset! preloaded (future (try (require 'cljsh.run 'cljsh.complete 'cljsh.table 'cljsh.edit) (catch Throwable _ nil)))))
 
 (def cursor-insert "\u001b[?25l")             ; no cursor in insert mode
 (def cursor-normal "\u001b[?25h\u001b[4 q")   ; underscore in normal mode
@@ -152,7 +148,11 @@
               (doseq [g @st/current-pgids] (kill (- g) 2))
               (when-let [w @worker] (.interrupt ^Thread w))))
     (let [r (loop []
-              (let [r (deref fut 50 ::pending)]
+              (let [r (try (deref fut 50 ::pending)
+                           ;; This thread interrupted: as Ctrl+C, never the shell's end.
+                           (catch InterruptedException _
+                             (when-let [f @st/interrupt-hook] (f))
+                             ::pending))]
                 (if (and (= r ::pending) @interrupted-at (> (- (System/currentTimeMillis) @interrupted-at) 1000))
                   (ex-info "interrupted; the evaluation ignored it and keeps running in the background" {:exit 130})
                   (if (= r ::pending) (recur) r))))]
@@ -180,76 +180,105 @@
                   res)))))
     last-map))
 
-(defn- bind-keys! [^LineReader r]
-  ;; r is used by the Up and Down widgets below.
-  (let [maps (.getKeyMaps r)
+(def ^:private edit-step (lazy cljsh.edit/step))
+(def ^:private edit-sync (lazy cljsh.edit/sync))
+(def ^:private edit-state (lazy cljsh.edit/state))
+(def ^:private edit-enter (lazy cljsh.edit/enter))
+(def ^:private run-line (lazy cljsh.exec/run-line))
+(def ^:private parse-line (lazy cljsh.parse/parse))
+
+(defn- set-buffer! [^LineReader r {:keys [buf cur]}]
+  (let [b (.getBuffer r)]
+    (when (not= buf (str b)) (.clear b) (.write b ^CharSequence buf))
+    (.cursor b (int cur))))
+
+(defn- edit-in-editor!
+  "Ctrl+X Ctrl+E: the line in $VISUAL or $EDITOR, run as a foreground job with
+  the terminal's own modes; the saved text comes back as the line, as in fish."
+  [^LineReader r ^Terminal t]
+  (let [f (java.io.File/createTempFile "cljsh-line" ".clj")
+        attrs (.getAttributes t)
+        editor (or (some #(not-empty (get @st/env %)) ["VISUAL" "EDITOR"]) "vi")]
+    (try
+      (spit f (str (.getBuffer r)))
+      (emit! t (str "\n" cursor-command))
+      (prompt/restore-tty!)
+      (run-line (parse-line (str editor " '" (.getPath f) "'")) {:mode :interactive :emit (fn [_])})
+      (take-tty!)
+      (.setAttributes t attrs)
+      (emit! t cursor-insert)
+      (let [s (str/replace (slurp f) #"\n+$" "")]
+        (set-buffer! r {:buf s :cur (count s)}))
+      (finally (.delete f)
+               (.callWidget r LineReader/REDRAW_LINE)
+               (.callWidget r LineReader/REDISPLAY)))))
+
+(defn- action-widget
+  "The JLine widget for keymap action a: a JLine widget name, one of cljsh.repl's
+  own (:clear-screen, :edit-in-editor, :nothing), or a cljsh.edit action."
+  [^LineReader r ^Terminal t es a]
+  (cond
+    (string? a) (reify Widget (apply [_] (.callWidget r ^String a) true))
+    (= a :nothing) (reify Widget (apply [_] true))
+    (= a :clear-screen) (reify Widget (apply [_] (.callWidget r LineReader/CLEAR_SCREEN) true))
+    (= a :edit-in-editor) (reify Widget (apply [_] (edit-in-editor! r t) true))
+    :else
+    (reify Widget
+      (apply [_]
+        (let [b (.getBuffer r)
+              s (str b)]
+          (if (and (#{:forward-char :end-of-line} a) (= (.cursor b) (count s)))
+            ;; At the end of the line: JLine's own widget takes the autosuggestion.
+            (.callWidget r LineReader/END_OF_LINE)
+            (let [st (edit-sync (or @es (edit-state)) s (.cursor b))
+                  nx (edit-step st a {:history (history-lines)})]
+              (reset! es nx)
+              (set-buffer! r nx)
+              (case (:signal nx)
+                :eof (throw (EndOfFileException.))
+                :cancel (throw (UserInterruptException. s))
+                nil)))
+          true)))))
+
+(defn- bind-keys!
+  "Binds the keymap (cljsh.keymap) into JLine's maps: :insert into vi insert
+  and emacs, :normal into vi normal mode, each key under every byte sequence
+  terminals send for it (cljsh.keys). Returns the keymap's problems."
+  [^LineReader r ^Terminal t]
+  (let [km (try (if-let [f @st/keymap] @f ((requiring-resolve 'cljsh.keycache/prepared)))
+                ;; A broken keymap file leaves JLine's own keys, never no shell.
+                (catch Throwable e {:problems [(str "keymap: " (ex-message e))]}))
+        maps (.getKeyMaps r)
         viins ^KeyMap (.get maps LineReader/VIINS)
         vicmd ^KeyMap (.get maps LineReader/VICMD)
-        widgets (.getWidgets r)]
+        emacs ^KeyMap (.get maps LineReader/EMACS)
+        widgets (.getWidgets r)
+        es (atom nil)]
     (.put widgets "cljsh-accept-suggestion-and-run"
           (reify Widget (apply [_] (.callWidget r LineReader/END_OF_LINE) (.callWidget r LineReader/ACCEPT_LINE) true)))
-    (.put widgets "cljsh-nothing" (reify Widget (apply [_] true)))
-    (doseq [^KeyMap m [viins vicmd (.get maps LineReader/EMACS)]]
-      ;; Alt+Space is keyleader's prefix (Rex, Hyprland); never act on it.
-      (.bind m (Reference. "cljsh-nothing") (str (char 27) " ")))
-    (.bind viins (Reference. "cljsh-accept-suggestion-and-run") (KeyMap/ctrl \F))
-    (.bind viins (Reference. LineReader/HISTORY_INCREMENTAL_SEARCH_BACKWARD) (KeyMap/ctrl \R))
-    (.bind vicmd (Reference. LineReader/HISTORY_INCREMENTAL_SEARCH_BACKWARD) (KeyMap/ctrl \R))
-    (.bind viins (Reference. LineReader/CLEAR_SCREEN) (KeyMap/ctrl \L))
-    ;; Enter in open Clojure: a new line indented under the open form; on a
-    ;; blank line, close the forms by indentation and run (cljsh.parinfer).
+    (doseq [[maps tbl] [[[viins emacs] :insert] [[vicmd] :normal]]
+            [_ a seqs] (get km tbl)
+            :let [wname (str "cljsh:" (if (keyword? a) (name a) a))]]
+      (when-not (.get widgets wname) (.put widgets wname (action-widget r t es a)))
+      (doseq [^KeyMap m maps s seqs]
+        (.bind m (Reference. wname) ^CharSequence s)))
+    ;; Enter by the paren rule (cljsh.edit/enter): in open Clojure a new
+    ;; indented line; on a blank line close the forms and run.
     (.put widgets "cljsh-enter"
           (reify Widget
             (apply [_]
               (let [b (.getBuffer r)
-                    s (str b)]
-                (if (and (= :clj (classify s)) (incomplete? s))
-                  (let [lines (str/split s #"\n" -1)
-                        closed (when (and (> (count lines) 1) (str/blank? (peek lines)))
-                                 (pi-close (str/join "\n" (pop lines))))
-                        before (subs s 0 (.cursor b))]
-                    (if closed
-                      (do (.clear b) (.write b ^CharSequence closed) (.callWidget r LineReader/ACCEPT_LINE))
-                      (.write b ^CharSequence (str "\n" (when-not (:in-string? (pi-analyze before))
-                                                         (apply str (repeat (pi-indent before) \space)))))))
-                  (.callWidget r LineReader/ACCEPT_LINE))
+                    e (edit-enter (str b) (.cursor b))]
+                (cond
+                  (= e :accept) (.callWidget r LineReader/ACCEPT_LINE)
+                  (= :insert (first e)) (.write b ^CharSequence (second e))
+                  :else (do (.clear b) (.write b ^CharSequence (second e)) (.callWidget r LineReader/ACCEPT_LINE)))
                 true))))
-    (doseq [^KeyMap m [viins vicmd] k [(KeyMap/ctrl \M) (KeyMap/ctrl \J)]]
+    (doseq [^KeyMap m [viins vicmd emacs] k [(KeyMap/ctrl \M) (KeyMap/ctrl \J)]]
       (.bind m (Reference. "cljsh-enter") ^CharSequence k))
-    ;; Up and Down search history for lines starting with what is typed, as
-    ;; in fish; in a multi-line buffer they move between its lines first.
-    (let [search (atom nil) ; {:prefix :idx :shown}: the Up and Down search under way
-          step (fn [dir]
-                 (let [hist (history-lines)
-                       n (count hist)
-                       b (.getBuffer r)
-                       s (str b)
-                       st (if (= s (:shown @search)) @search {:prefix s :idx n :shown s})
-                       hit (history-search hist (:prefix st) s (:idx st) dir)
-                       [i e] (or hit (when (= dir :down) [n (:prefix st)]))]
-                   (when e
-                     (reset! search (assoc st :idx i :shown e))
-                     (doto b (.clear) (.write ^CharSequence e)))
-                   true))
-          line-or (fn [line-widget dir]
-                    (reify Widget
-                      (apply [_]
-                        (let [b (.getBuffer r)
-                              s (str b)
-                              cur (.cursor b)
-                              on-edge? (if (= dir :up)
-                                         (not (str/includes? (subs s 0 cur) "\n"))
-                                         (not (str/includes? (subs s cur) "\n")))]
-                          (if on-edge? (step dir) (.callWidget r line-widget))
-                          true))))]
-      (.put widgets "cljsh-up" (line-or LineReader/UP_LINE :up))
-      (.put widgets "cljsh-down" (line-or LineReader/DOWN_LINE :down)))
-    (doseq [^KeyMap m [viins vicmd]
-            [seqs w] [[["\u001b[A" "\u001bOA"] "cljsh-up"]
-                      [["\u001b[B" "\u001bOB"] "cljsh-down"]]
-            s seqs]
-      (.bind m (Reference. w) ^CharSequence s))
-    (.bind viins (Reference. LineReader/BACKWARD_KILL_WORD) (str (char 27) (char 127)))))
+    (when (= :emacs (:editing-mode km))
+      (.put maps LineReader/MAIN emacs))
+    (:problems km)))
 
 (defn make-reader [^Terminal t]
   (let [hist (st/history-file)]
@@ -274,7 +303,7 @@
   (let [r (make-reader t)
         ran? (atom false)]
     (reset! reader-ref r)
-    (bind-keys! r)
+    (doseq [p (bind-keys! r t)] (binding [*out* *err*] (println p)))
     (let [last-map (wrap-widgets! r t)]
       (.handle t Terminal$Signal/INT (reify Terminal$SignalHandler (handle [_ _] (when-let [f @st/interrupt-hook] (f)))))
       (preload!)
@@ -289,6 +318,9 @@
                         (catch EndOfFileException _ nil)
                         ;; A failing widget, completer or highlighter must not end the shell.
                         (catch Throwable e (print-error e) ""))]
+          ;; JLine's Ctrl+C handler interrupts this thread; a flag left set
+          ;; would end the next wait with InterruptedException and the shell.
+          (Thread/interrupted)
           (if (nil? line)
             (if (may-exit?)
               (do (emit! t cursor-command) (hangup-jobs!) @st/last-exit)

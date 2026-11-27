@@ -79,6 +79,9 @@
   ;; the echo on or off does not matter: the editor restores the modes main
   ;; found before each line and after close.
   (let [term-f (future (-> (org.jline.terminal.TerminalBuilder/builder) (.system true) (.build)))
+        ;; The keymap loads meanwhile too, from its cache when current; only
+        ;; that thread loads cljsh.keys and cljsh.keymap, and the editor waits for it.
+        _ (reset! st/keymap (future (require 'cljsh.keycache) ((resolve 'cljsh.keycache/prepared))))
         restore (echo-off!)
         _ (require 'cljsh.prompt)
         _ (reset! (pv 'restore-tty) restore)

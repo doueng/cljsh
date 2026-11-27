@@ -6,6 +6,7 @@ set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")"
 # Sessions and benchmarks write history here, not into yours.
 export XDG_DATA_HOME=$(mktemp -d)
+export XDG_CACHE_HOME=$XDG_DATA_HOME/cache
 trap 'rm -rf "$XDG_DATA_HOME"' EXIT
 
 echo '== tests'
@@ -45,6 +46,17 @@ echo '== multi-line Clojure'
 # forms by their indentation (cljsh.parinfer) and runs them.
 python3 -I bench/pty.py script '\u00a0  ' test/session/multiline.json -- bb -cp src -m cljsh.main >/dev/null
 echo 'multi-line ok'
+
+echo '== keys (fish defaults, Rex encodings, bracketed paste, Ctrl+X Ctrl+E)'
+# Ctrl+W, Ctrl+A, Alt+F, Ctrl+E, Ctrl+Y, Alt+., Ctrl+U, Alt+B, Ctrl+K, Shift+Enter
+# as Rex sends it (CSI 27;2;13~), Alt+Up (CSI 1;3A), Ctrl+X Ctrl+E through
+# \$VISUAL, a bracketed paste, Ctrl+L, Ctrl+D, Ctrl+C and Ctrl+Z at the prompt,
+# and Ctrl+D on an empty line ending the shell. Each step waits for its output.
+out=$(python3 -I bench/pty.py script '\u00a0  ' test/session/keys.json -- \
+  env VISUAL='sed -i s/before-edit/after-edit/' bash -c 'bb -cp src -m cljsh.main; echo SHELL-ENDED')
+if ! grep -qF 'SHELL-ENDED' <<<"$out"; then echo 'keys: Ctrl+D did not end the shell'; exit 1; fi
+if tr -d '\r' <<<"$out" | grep -qx 'never-ran'; then echo 'keys: Ctrl+C ran the line'; exit 1; fi
+echo 'keys ok'
 
 echo '== streaming'
 # A slow endless stream prints as it comes, and Ctrl+C ends it.
