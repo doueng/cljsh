@@ -1,2 +1,3 @@
 bench/.nu-path
 test/rex_session.screen.txt
+__pycache__/
