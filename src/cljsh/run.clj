@@ -6,11 +6,6 @@
             [cljsh.state :as st])
   (:import [org.jline.terminal Terminal]))
 
-(def ^:private classify parse/classify)
-(def ^:private parse-line parse/parse)
-(def ^:private eval-form exec/eval-form)
-(def ^:private run-line exec/run-line)
-
 (defn- term-size [^Terminal t]
   (let [w (.getWidth t) h (.getHeight t)]
     [(if (pos? w) w 120) (if (pos? h) h 40)]))
@@ -40,7 +35,7 @@
   "Runs one line: Clojure lines are read and evaluated, others parsed and
   run. Values are printed with print. Returns the exit code."
   [line print]
-  (case (classify line)
+  (case (parse/classify line)
     :blank @st/last-exit
     :clj (let [forms (binding [*read-eval* false]
                        (let [r (java.io.PushbackReader. (java.io.StringReader. line))]
@@ -48,8 +43,8 @@
                            (let [f (read {:eof ::eof} r)]
                              (if (= ::eof f) acc (recur (conj acc f)))))))]
            (doseq [f forms]
-             (let [v (eval-form f)] (print v)))
+             (let [v (exec/eval-form f)] (print v)))
            (reset! st/last-exit 0)
            0)
-    :shell (run-line (parse-line line) {:mode :interactive :emit print :src line})))
+    :shell (exec/run-line (parse/parse line) {:mode :interactive :emit print :src line})))
 
