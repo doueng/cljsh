@@ -22,15 +22,33 @@
   [form]
   (binding [*ns* (the-ns 'user)] (eval form)))
 
+(defn take-input!
+  "The input in cell, which is emptied. A stage takes its input from a cell,
+  never a local, so nothing holds the head of a program's lines while the
+  stage reads them: bb's interpreter keeps every local and argument alive
+  until its fn returns, and a held head kept a million lines in memory and
+  cost 40% more time in GC (docs/design.html step 12)."
+  [cell]
+  (let [v @cell] (vreset! cell nil) v))
+
 (defn stage-fn
-  "The function a parenthesised stage applies to its input: a fn literal is
-  called with it, any other form gets it threaded last, as ->> does."
+  "The function of a cell (take-input!) that a parenthesised stage applies to
+  its input: a fn literal is called with it, any other form gets it threaded
+  last, as ->> does."
   [form]
   (if (and (seq? form) ('#{fn* fn clojure.core/fn} (first form)))
-    (eval-form form)
-    (eval-form (list 'fn '[cljsh-input] (if (seq? form)
-                                         (concat form '(cljsh-input))
-                                         (list form 'cljsh-input))))))
+    (let [f (eval-form form)] (fn [cell] (f (take-input! cell))))
+    (eval-form (list 'fn '[cljsh-cell] (let [in '(cljsh.exec/take-input! cljsh-cell)]
+                                        (if (seq? form) (concat form [in]) (list form in)))))))
+
+(defn- apply-to-cell
+  "A stage fn of a cell for f with args before the input (none when the
+  cell is empty, as for a first stage)."
+  [f args]
+  (fn [cell]
+    (if (some? @cell)
+      (if (seq args) (apply f (concat args [(take-input! cell)])) (f (take-input! cell)))
+      (apply f args))))
 
 ;; ------------------------------------------------------------ word expansion
 
@@ -291,15 +309,15 @@
         (if-let [k (when (re-matches #":[\w.*+!?<>=-]+" (first argv)) (keyword (subs (first argv) 1)))]
           ;; ls | :name: a keyword is a stage too, nushell's get: the field of
           ;; a map, the column of a seq of maps.
-          {:run :clj :redirs redirs :f (fn [in] (if (and (sequential? in) (map? (first in))) (map k in) (get in k)))}
+          {:run :clj :redirs redirs :f (fn [cell] (let [in (take-input! cell)] (if (and (sequential? in) (map? (first in))) (map k in) (get in k))))}
          (let [r (resolve-command (first argv) (contains? #{:clj :shell} (:run prev)))]
            (case (:kind r)
              :external {:run :ext :argv (into [(or (:path r) (:name r))] (rest argv)) :env assigns :redirs redirs}
              :shell {:run :shell :argv argv :redirs redirs}
              :command (let [f (command-fn r)]
-                        {:run :clj :redirs redirs :f (fn [in] (if (some? in) (apply f (concat (rest argv) [in])) (apply f (rest argv))))})
+                        {:run :clj :redirs redirs :f (apply-to-cell f (rest argv))})
              :clj-fn (let [f @(:var r) args (map read-arg (rest argv))]
-                       {:run :clj :redirs redirs :f (fn [in] (if (some? in) (apply f (concat args [in])) (apply f args)))})
+                       {:run :clj :redirs redirs :f (apply-to-cell f args)})
              :unknown (throw (ex-info (str (first argv) ": command not found") {:cmd (first argv) :exit 127})))))))))
 
 (defn- file-lines [path]
@@ -367,12 +385,13 @@
                      (if (and (map? v) (contains? v ::exit))
                        (recur (inc i) {:kind :value :value nil :exit (::exit v)})
                        (recur (inc i) {:kind :value :value v})))
-            :clj (let [in (if-let [r (first (filter #(= 0 (first %)) (redirect-opens (:redirs stg))))]
-                            (file-lines (second r))
-                            (source-value src to-close))
-                       v (if (and (nil? src) (contains? stg :form) (not (seq (redirect-opens (filter #(= 0 (:fd %)) (:redirs stg))))))
+            :clj (let [in-file (first (filter #(= 0 (first %)) (redirect-opens (:redirs stg))))
+                       ;; The input goes into a cell, never a local (take-input!).
+                       cell (volatile! nil)
+                       _ (do (vreset! cell (if in-file (file-lines (second in-file)) (source-value src to-close))) nil)
+                       v (if (and (nil? src) (contains? stg :form) (not in-file))
                            (eval-form (:form stg))
-                           ((:f stg) in))
+                           ((:f stg) cell))
                        outr (first (filter #(#{1} (first %)) (redirect-opens (:redirs stg))))]
                    (if outr
                      (do (value/write-value! v (FileOutputStream. ^String (second outr) (not= 0 (bit-and (nth outr 2) px/O_APPEND))))
