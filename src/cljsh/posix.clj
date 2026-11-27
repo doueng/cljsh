@@ -70,7 +70,6 @@
   [sig]
   (c :signal sig (ffi/segment 1)))
 
-(defn default-signal! [sig] (c :signal sig (ffi/segment 0)))
 
 (defn pipe
   "Returns [read-fd write-fd], both close-on-exec."

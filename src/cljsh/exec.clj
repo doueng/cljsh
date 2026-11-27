@@ -367,7 +367,7 @@
                        pid (try
                              (px/spawn! (:argv stg)
                                         {:env (st/env-vector (:env stg))
-                                         :pgid (if bg? (or @pgid 0) (or @pgid 0))
+                                         :pgid (or @pgid 0)
                                          :tty (when (and fg-tty (nil? @pgid)) fg-tty)
                                          :cwd @st/cwd
                                          :dup2 (cond-> []

@@ -138,7 +138,6 @@
         (if (:op t)
           (recur ts (contains? #{:pipe :and :or :seq :bg} (:op t)) (conj acc [(:start t) (:end t) s-op]))
           (let [w (:word t)
-                parts-spans (mapcat (fn [p] nil) w)
                 txt (subs line (:start t) (:end t))
                 clj (when (and (= 1 (count w)) (:clj (first w))) (clj-spans txt (:start t)))
                 assign? (and cmd-pos (re-matches #"[A-Za-z_][A-Za-z0-9_]*=.*" txt))
