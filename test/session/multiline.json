@@ -1,0 +1,1 @@
+[{"send": "(->> (range 10)\r"}, {"sleep": 0.2}, {"send": "(filter odd?)\r"}, {"sleep": 0.2}, {"send": "(reduce +\r"}, {"sleep": 0.2}, {"send": "\r"}, {"expect": "q25\r\n", "timeout": 10}]

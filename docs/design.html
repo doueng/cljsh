@@ -243,8 +243,13 @@ cat log.txt | (filter #(re-find #"ERROR" %)) | wc -l</code></pre>
 <tr><td>prompt: 🐟, a no-break-space cell marker, the folder in bold magenta, a second line</td><td>the same prompt, and the markers Rex looks for</td></tr>
 <tr><td>autosuggestions, Ctrl+F accepts</td><td>JLine's history autosuggestion, Ctrl+F accepts</td></tr>
 <tr><td>Ctrl+R history search</td><td>JLine's history search</td></tr>
+<tr><td>Up and Down recall lines that start with what you typed</td><td>the same, from cljsh's own copy of the history (bb cannot call JLine's); in a multi-line buffer they move between its lines first</td></tr>
+<tr><td>Enter on an open quote or a trailing pipe continues the line</td><td>the same; in Clojure, Enter inside an open form starts a new line indented under it, and Enter on a blank line closes every form where its indentation ends, as parinfer does, and runs it</td></tr>
+<tr><td>exit with jobs left warns once; the next exit hangs them up</td><td>the same, for exit and Ctrl+D</td></tr>
+<tr><td>a Rex pane comes back as fish after a restart</td><td>a pane running cljsh comes back as cljsh in its folder: it reports itself to Rex (OSC 7577, T234) at its first prompt and after each line, and ~/.config/rex/init.lua trusts the command</td></tr>
 <tr><td>aliases.fish (ll, gg, vi=nvim)</td><td><code>(defalias ll "ls -lh")</code> in ~/.config/cljsh/init.clj</td></tr>
 <tr><td>abbr, zoxide, Ctrl+O directory history</td><td>later</td></tr>
+<tr><td>a program that leaves the terminal raw</td><td>the terminal modes cljsh started with come back before each prompt; a failing key binding or completion prints an error and keeps the shell</td></tr>
 <tr><td>Alt+Space for Rex and Hyprland</td><td>bound to nothing in every keymap, so it never acts in cljsh</td></tr>
 </table>
 <p>A test runs cljsh in a pane of a throwaway Rex server, as Ghostty shows it: the prompt, a pipeline into Clojure, Ctrl+Z, <code>fg</code>, Ctrl+C with exit code 130, and Alt+Space followed by typing, all pass. The pty session in ./check.sh checks the three cursor codes.<span class=sn></span><span class=sidenote>test/rex_session.clj, run by <code>REX=1 ./check.sh</code>, on rexmux's testserver; never the Rex server you use.</span> The Guix package installs <code>cljsh</code> beside fish in Guix Home, with your aliases in ~/.config/cljsh/init.clj.</p>

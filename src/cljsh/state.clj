@@ -23,6 +23,11 @@
 
 (defn home [] (or (get @env "HOME") (System/getProperty "user.home")))
 
+(defn history-file
+  "$XDG_DATA_HOME/cljsh/history, by default ~/.local/share/cljsh/history."
+  []
+  (str (or (not-empty (get @env "XDG_DATA_HOME")) (str (home) "/.local/share")) "/cljsh/history"))
+
 (defn resolve-path
   "Absolute path string of p against the shell's working directory."
   [p]

@@ -27,7 +27,13 @@ processes and job control. Design: docs/design.html
   as JSON lines.
 - A seq of maps prints as a table of at most one screen; `*1 *2 *3 *e` as in a REPL.
 - Ctrl+C stops the foreground job (or interrupts Clojure); Ctrl+Z stops a job;
-  `jobs`, `fg`, `bg`.
+  `jobs`, `fg`, `bg`. With jobs left, the first `exit` warns and the second
+  hangs them up.
+- Enter inside an open Clojure form starts an indented line; Enter on a blank
+  line closes the forms by their indentation (parinfer style) and runs them.
+  Up and Down recall history lines that start with what you typed.
+- In a Rex pane cljsh reports itself (OSC 7577), so after a restart the pane
+  comes back as cljsh.
 
 ## Config
 

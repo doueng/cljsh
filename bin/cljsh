@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
 # cljsh launcher: runs cljsh.main under bb with this checkout's src.
 here="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
-exec bb -cp "$here/src" -m cljsh.main "$@"
+# argv[0] cljsh: Rex resumes a pane's program only when its name matches (T234).
+exec -a cljsh bb -cp "$here/src" -m cljsh.main "$@"

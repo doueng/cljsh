@@ -20,6 +20,16 @@
 (def ^:private take-tty! (lazy cljsh.exec/take-tty!))
 (def ^:private reap-jobs! (lazy cljsh.exec/reap-jobs!))
 (def ^:private kill (lazy cljsh.posix/kill))
+(def ^:private resume-report (lazy cljsh.resume/report))
+(def ^:private may-exit? (lazy cljsh.exec/may-exit?))
+(def ^:private hangup-jobs! (lazy cljsh.exec/hangup-jobs!))
+(def ^:private classify (lazy cljsh.parse/classify))
+(def ^:private history-lines (lazy cljsh.history/lines))
+(def ^:private history-add! (lazy cljsh.history/add!))
+(def ^:private history-search (lazy cljsh.history/search))
+(def ^:private pi-close (lazy cljsh.parinfer/close))
+(def ^:private pi-analyze (lazy cljsh.parinfer/analyze))
+(def ^:private pi-indent (lazy cljsh.parinfer/indent))
 
 (defn preload!
   "Loads everything the first line needs, off the main thread."
@@ -115,8 +125,7 @@
 (defonce ^:private reader-ref (atom nil))
 
 (defn history-table []
-  (when-let [^LineReader r @reader-ref]
-    (for [e (iterator-seq (.iterator (.getHistory r)))] {:index (.index e) :command (.line e)})))
+  (map-indexed (fn [i l] {:index i :command l}) (history-lines)))
 
 (def ^:private print-value (lazy cljsh.run/print-value))
 (def ^:private print-error (lazy cljsh.run/print-error))
@@ -167,6 +176,7 @@
     last-map))
 
 (defn- bind-keys! [^LineReader r]
+  ;; r is used by the Up and Down widgets below.
   (let [maps (.getKeyMaps r)
         viins ^KeyMap (.get maps LineReader/VIINS)
         vicmd ^KeyMap (.get maps LineReader/VICMD)
@@ -181,10 +191,63 @@
     (.bind viins (Reference. LineReader/HISTORY_INCREMENTAL_SEARCH_BACKWARD) (KeyMap/ctrl \R))
     (.bind vicmd (Reference. LineReader/HISTORY_INCREMENTAL_SEARCH_BACKWARD) (KeyMap/ctrl \R))
     (.bind viins (Reference. LineReader/CLEAR_SCREEN) (KeyMap/ctrl \L))
+    ;; Enter in open Clojure: a new line indented under the open form; on a
+    ;; blank line, close the forms by indentation and run (cljsh.parinfer).
+    (.put widgets "cljsh-enter"
+          (reify Widget
+            (apply [_]
+              (let [b (.getBuffer r)
+                    s (str b)]
+                (if (and (= :clj (classify s)) (incomplete? s))
+                  (let [lines (str/split s #"\n" -1)
+                        closed (when (and (> (count lines) 1) (str/blank? (peek lines)))
+                                 (pi-close (str/join "\n" (pop lines))))
+                        before (subs s 0 (.cursor b))]
+                    (if closed
+                      (do (.clear b) (.write b ^CharSequence closed) (.callWidget r LineReader/ACCEPT_LINE))
+                      (.write b ^CharSequence (str "\n" (when-not (:in-string? (pi-analyze before))
+                                                         (apply str (repeat (pi-indent before) \space)))))))
+                  (.callWidget r LineReader/ACCEPT_LINE))
+                true))))
+    (doseq [^KeyMap m [viins vicmd] k [(KeyMap/ctrl \M) (KeyMap/ctrl \J)]]
+      (.bind m (Reference. "cljsh-enter") ^CharSequence k))
+    ;; Up and Down search history for lines starting with what is typed, as
+    ;; in fish; in a multi-line buffer they move between its lines first.
+    (let [search (atom nil) ; {:prefix :idx :shown}: the Up and Down search under way
+          step (fn [dir]
+                 (let [hist (history-lines)
+                       n (count hist)
+                       b (.getBuffer r)
+                       s (str b)
+                       st (if (= s (:shown @search)) @search {:prefix s :idx n :shown s})
+                       hit (history-search hist (:prefix st) s (:idx st) dir)
+                       [i e] (or hit (when (= dir :down) [n (:prefix st)]))]
+                   (when e
+                     (reset! search (assoc st :idx i :shown e))
+                     (doto b (.clear) (.write ^CharSequence e)))
+                   true))
+          line-or (fn [line-widget dir]
+                    (reify Widget
+                      (apply [_]
+                        (let [b (.getBuffer r)
+                              s (str b)
+                              cur (.cursor b)
+                              on-edge? (if (= dir :up)
+                                         (not (str/includes? (subs s 0 cur) "\n"))
+                                         (not (str/includes? (subs s cur) "\n")))]
+                          (if on-edge? (step dir) (.callWidget r line-widget))
+                          true))))]
+      (.put widgets "cljsh-up" (line-or LineReader/UP_LINE :up))
+      (.put widgets "cljsh-down" (line-or LineReader/DOWN_LINE :down)))
+    (doseq [^KeyMap m [viins vicmd]
+            [seqs w] [[["\u001b[A" "\u001bOA"] "cljsh-up"]
+                      [["\u001b[B" "\u001bOB"] "cljsh-down"]]
+            s seqs]
+      (.bind m (Reference. w) ^CharSequence s))
     (.bind viins (Reference. LineReader/BACKWARD_KILL_WORD) (str (char 27) (char 127)))))
 
 (defn make-reader [^Terminal t]
-  (let [hist (str (st/home) "/.local/share/cljsh/history")]
+  (let [hist (st/history-file)]
     (clojure.java.io/make-parents hist)
     (doto (-> (LineReaderBuilder/builder)
               (.terminal t)
@@ -203,7 +266,8 @@
 (defn repl
   "Runs the interactive shell until exit or Ctrl+D. Returns the exit code."
   [^Terminal t]
-  (let [r (make-reader t)]
+  (let [r (make-reader t)
+        ran? (atom false)]
     (reset! reader-ref r)
     (bind-keys! r)
     (let [last-map (wrap-widgets! r t)]
@@ -212,19 +276,26 @@
       (loop []
         (doseq [l (when (find-ns 'cljsh.exec) (reap-jobs!))] (binding [*out* *err*] (println l)))
         (reset! last-map LineReader/VIINS)
+        (when-let [s (and @ran? (resume-report true))] (emit! t s))
         (emit! t cursor-insert)
         (when-let [e (prompt/take-early! (.getWidth t))] (emit! t e))
         (let [line (try (.readLine r ^String (prompt-str))
                         (catch UserInterruptException _ "")
-                        (catch EndOfFileException _ nil))]
+                        (catch EndOfFileException _ nil)
+                        ;; A failing widget, completer or highlighter must not end the shell.
+                        (catch Throwable e (print-error e) ""))]
           (if (nil? line)
-            (do (emit! t cursor-command) @st/last-exit)
+            (if (may-exit?)
+              (do (emit! t cursor-command) (hangup-jobs!) @st/last-exit)
+              (recur))
             (do
               (emit! t cursor-command)
+              (reset! ran? (not (str/blank? line)))
+              (when (find-ns 'cljsh.history) (history-add! line))
               (let [res (run-guarded line t)]
                 (cond
                   (and (instance? clojure.lang.ExceptionInfo res) (contains? (ex-data res) :cljsh/exit))
-                  (:cljsh/exit (ex-data res))
+                  (do (hangup-jobs!) (:cljsh/exit (ex-data res)))
                   (instance? Throwable res)
                   (do (print-error res)
                       (reset! st/last-exit (or (:exit (ex-data res)) (when (instance? InterruptedException res) 130) 1))

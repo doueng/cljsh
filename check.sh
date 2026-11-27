@@ -4,6 +4,9 @@
 # (bench/budgets.edn). QUICK=1 runs fewer benchmark rounds.
 set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")"
+# Sessions and benchmarks write history here, not into yours.
+export XDG_DATA_HOME=$(mktemp -d)
+trap 'rm -rf "$XDG_DATA_HOME"' EXIT
 
 echo '== tests'
 bb -cp src:test -m cljsh.test-runner
@@ -29,6 +32,19 @@ before=${out%%$'\e[J'*}
 if grep -qF 'typed-ahead' <<<"$before"; then echo 'type-ahead: echoed before the editor drew it'; exit 1; fi
 if ! grep -qF 'TTY echo' <<<"$out"; then echo 'type-ahead: terminal echo not restored on exit'; exit 1; fi
 echo 'type-ahead ok'
+
+echo '== history prefix search, exit with jobs'
+# Up recalls lines starting with what is typed (fish); the first exit with a
+# job left warns, the second hangs the job up.
+python3 -I bench/pty.py script '\u00a0  ' test/session/history.json -- \
+  bash -c 'bb -cp src -m cljsh.main; echo SLEEPS $(pgrep -fx "sleep 30" | wc -l)' >/dev/null
+echo 'history ok'
+
+echo '== multi-line Clojure'
+# Enter in an open form indents a new line; Enter on a blank line closes the
+# forms by their indentation (cljsh.parinfer) and runs them.
+python3 -I bench/pty.py script '\u00a0  ' test/session/multiline.json -- bb -cp src -m cljsh.main >/dev/null
+echo 'multi-line ok'
 
 # cljsh in a pane of a throwaway Rex server (builds Rex through Guix once).
 if [ -n "${REX:-}" ]; then

@@ -1,28 +1,26 @@
 {:budgets
- ({:budget :prompt-ms, :value 28.09, :limit 30, :ok true}
-  {:budget :ready-ms, :value 24.11, :limit 30, :ok true}
-  {:budget :echo-ms, :value 2.59, :limit 5, :ok true}
-  {:budget :start-c-ms, :value 38.364717, :limit 45, :ok true}
+ ({:budget :prompt-ms, :value 23.4, :limit 30, :ok true}
+  {:budget :ready-ms, :value 27.77, :limit 30, :ok true}
+  {:budget :echo-ms, :value 1.33, :limit 5, :ok true}
+  {:budget :start-c-ms, :value 37.583035, :limit 45, :ok true}
   {:budget :ls-pipeline,
-   :value 225.06657800000002,
-   :limit 265.62006199999996,
+   :value 229.35380200000003,
+   :limit 257.836152,
    :ok true}
   {:budget :ps-take-5-reads, :value 5, :limit 6, :ok true}),
- :program-pipe
- {:cljsh 124.56098800000001,
-  :fish 117.42074600000001,
-  :nu 97.06411000000001},
+ :program-pipe {:cljsh 125.633092, :fish 126.947011, :nu 94.432156},
  :date "2026-11-27",
- :ready {:cljsh 34.63, :fish 55.46},
- :ps-pipeline {:cljsh 73.196915, :fish 29.795392, :nu 194.380463},
- :start-c {:cljsh 38.364717, :fish 13.461260000000001, :nu 11.484569},
+ :ready {:cljsh 35.3, :fish 82.46},
+ :ps-pipeline
+ {:cljsh 75.5306, :fish 37.233878000000004, :nu 196.87215400000002},
+ :start-c {:cljsh 37.583035, :fish 27.81312, :nu 11.85131},
  :lines-into-clojure
- {:cljsh 251.41878300000005, :fish 70.552953, :nu 75.008985},
+ {:cljsh 247.373884, :fish 79.474898, :nu 74.733833},
  :ps-take-5-reads 5,
- :prompt {:cljsh 28.09, :fish 55.46},
- :echo {:cljsh 2.59, :fish 0.63},
+ :prompt {:cljsh 23.4, :fish 82.46},
+ :echo {:cljsh 1.33, :fish 0.34},
  :nu "/gnu/store/a2npaf0229ds0ms8m4hz1bgii2fzg46q-profile",
- :ready-p25 {:cljsh 24.11, :fish 53.15},
- :prompt-p25 {:cljsh 14.3, :fish 53.15},
+ :ready-p25 {:cljsh 27.77, :fish 63.38},
+ :prompt-p25 {:cljsh 14.28, :fish 63.38},
  :ls-pipeline
- {:cljsh 225.06657800000002, :fish 210.397521, :nu 265.62006199999996}}
+ {:cljsh 229.35380200000003, :fish 199.163003, :nu 257.836152}}

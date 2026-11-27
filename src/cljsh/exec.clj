@@ -419,6 +419,30 @@
 
 ;; ------------------------------------------------------------ shell built-ins
 
+(defonce ^:private exit-warned (atom false))
+
+(defn may-exit?
+  "Whether an interactive shell may exit now. With jobs left it warns once,
+  as fish does, and the next exit or Ctrl+D ends them (hangup-jobs!)."
+  []
+  (doseq [l (reap-jobs!)] (binding [*out* *err*] (println l)))
+  (if (or (nil? @st/tty) (empty? @st/jobs) @exit-warned)
+    true
+    (do (reset! exit-warned true)
+        (binding [*out* *err*]
+          (println (str "cljsh: " (count @st/jobs) " job" (when (> (count @st/jobs) 1) "s")
+                        " still running or stopped; exit again to end them")))
+        false)))
+
+(defn hangup-jobs!
+  "Sends SIGHUP, then SIGCONT so a stopped job sees it, to every job's
+  process group, as a terminal hangup would."
+  []
+  (doseq [[_ j] @st/jobs :let [g (:pgid j)] :when (pos-int? g)]
+    (px/kill (- g) 1)
+    (px/kill (- g) px/SIGCONT))
+  (reset! st/jobs (sorted-map)))
+
 (defn run-shell-builtin [[cmd & args] _in]
   (case cmd
     "cd" (let [target (case (first args) nil (st/home) "-" (get @st/env "OLDPWD" @st/cwd) (st/resolve-path (first args)))]
@@ -428,7 +452,9 @@
            (px/chdir target)
            nil)
     "pwd" @st/cwd
-    "exit" (throw (ex-info "exit" {:cljsh/exit (or (some-> (first args) parse-long) @st/last-exit)}))
+    "exit" (if (may-exit?)
+             (throw (ex-info "exit" {:cljsh/exit (or (some-> (first args) parse-long) @st/last-exit)}))
+             {::exit 1})
     "jobs" (seq (for [[_ j] @st/jobs] {:job (:id j) :state (:state j) :pgid (:pgid j) :command (:cmd j)}))
     "fg" {::exit (fg! args)}
     "bg" (do (bg! args) nil)
