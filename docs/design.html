@@ -275,7 +275,7 @@ cat log.txt | (filter #(re-find #"ERROR" %)) | wc -l</code></pre>
 <h2>14. What done means</h2>
 <p>The design and your asks promised a shell you could use all day: what Nushell does with data, the programs you already run, and the habits your fish has. Each row below is one promise, the test that proves it, and its state. cljsh is done when every row says done.</p>
 <!-- checklist -->
-<p>21 of 26 done.</p>
+<p>22 of 26 done.</p>
 <table>
 <tr><th>item</th><th>what it means</th><th>state</th></tr>
 <tr><td colspan=3><i>Nushell's feature set</i></td></tr>
@@ -285,7 +285,7 @@ cat log.txt | (filter #(re-find #"ERROR" %)) | wc -l</code></pre>
 <tr><td>Streaming</td><td>lazy seqs end to end; a slow seq streams until it ends or Ctrl+C; a million lines into Clojure within 2x of nu <span class=dim>(stream session, lines-into-clojure bench)</span></td><td><b>open</b></td></tr>
 <tr><td>Completion</td><td>commands, paths, Clojure symbols, keys of the value flowing in, per-command values <span class=dim>(complete session)</span></td><td>done</td></tr>
 <tr><td>History</td><td>file history, Ctrl+R, Up/Down prefix search, the history table, !! and !$ <span class=dim>(history and fish habits sessions, editor.qnt bangTest)</span></td><td>done</td></tr>
-<tr><td>Job control</td><td>process groups, Ctrl+C, Ctrl+Z, fg, bg, jobs, reaping; a Clojure form with a trailing &amp; runs as a background job <span class=dim>(jobs.qnt, jobs MBT, jobctl session)</span></td><td><b>open</b></td></tr>
+<tr><td>Job control</td><td>process groups, Ctrl+C, Ctrl+Z, fg, bg, jobs, reaping; a Clojure form with a trailing &amp; runs as a background job <span class=dim>(jobs.qnt (thread jobs, TLC 4653 states), jobs MBT, jobctl and Clojure jobs sessions)</span></td><td>done</td></tr>
 <tr><td>Keys</td><td>fish's keys from an EDN keymap, every terminal encoding, bracketed paste, Ctrl+X Ctrl+E <span class=dim>(keys session, Rex keys)</span></td><td>done</td></tr>
 <tr><td>Config</td><td>init.clj with defalias, defcmd, set-prompt!; keymap.edn <span class=dim>(README, config/init.clj)</span></td><td>done</td></tr>
 <tr><td>Error display</td><td>one line, a caret under the word at fault, a guess; no raw ex-data in the message <span class=dim>(errors_test)</span></td><td>done</td></tr>

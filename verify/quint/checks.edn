@@ -10,9 +10,9 @@
  {:file "editor.qnt" :main "editor"}
  {:file "reader.qnt" :main "readerAll" :states 8275
   :invariants ["ranComplete" "modeByFirstChar" "newlineOnlyWhenOpen" "typeOK"]}
- {:file "jobs.qnt" :main "jobsAll" :states 5816
+ {:file "jobs.qnt" :main "jobsAll" :states 4653
   :invariants ["oneOwner" "fgOwnsTerminal" "shellSurvives" "noZombieAtPrompt" "reportedOnce"
-               "reapedIffReported" "doneIsKnown" "exitCodes" "hangupEndsJobs"]}
+               "reapedIffReported" "doneIsKnown" "exitCodes" "hangupEndsJobs" "threadsNeverStop"]}
  ;; Tests only: how a command word resolves (resolve-command).
  {:file "pipeline.qnt" :main "resolution"}
  {:file "pipeline.qnt" :main "programs" :states 10

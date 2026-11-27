@@ -9,12 +9,17 @@
 // the foreground job and WNOHANG for the others before each prompt
 // (reap-jobs!), and reports each finished job then, once.
 //
+// A Clojure job (Threads) runs on a thread, not in a process group: it never
+// owns the terminal, Ctrl+Z does nothing to it, and in the foreground
+// Ctrl+C interrupts it (130). It ends on its own with 0.
+//
 // Jobs are 1..NJobs, each started once; the terminal owner is 0 for the
 // shell's own group or a job. A job that ends on its own here is killed
 // with SIGTERM (exit code 143), as the replay does it.
 module jobsModel {
   const NJobs: int
   const Hangups: bool          // whether the pane may close (off for long replays)
+  const Threads: Set[int]      // jobs that are Clojure on a thread: (form) &, or a Clojure line
 
   type JState = Unused | Running | Stopped | Done | Gone
   type Phase = Prompt | Fg(int)
@@ -44,6 +49,9 @@ module jobsModel {
   }
 
   pure def isFg(p: Phase, j: int): bool = match p { | Fg(k) => k == j | Prompt => false }
+  // The group that owns the terminal while job j is in the foreground.
+  pure def ownerOf(j: int): int = if (Threads.contains(j)) 0 else j
+  pure def endCode(j: int): int = if (Threads.contains(j)) 0 else Ended
   val fgJob = match phase { | Fg(k) => k | Prompt => 0 }
   val atPrompt = phase == Prompt and drawn
 
@@ -56,7 +64,7 @@ module jobsModel {
 
   action launchFg(j: int): bool = all {
     atPrompt, job.get(j) == Unused,
-    job' = job.set(j, Running), phase' = Fg(j), tty' = j, drawn' = false,
+    job' = job.set(j, Running), phase' = Fg(j), tty' = ownerOf(j), drawn' = false,
     code' = code, inTable' = inTable, late' = late, reports' = reports, lastExit' = lastExit, shellAlive' = shellAlive, hungUp' = hungUp,
   }
 
@@ -86,14 +94,23 @@ module jobsModel {
   // ignores SIGTSTP, so it lives on and no job changes.
   action promptKey(sig: int): bool = all {
     tty == 0, Set(2, 20).contains(sig), Jobs.exists(j => job.get(j) != Gone),
+    sig == 20 or not(Threads.contains(fgJob) and job.get(fgJob) == Running),
     job' = job, code' = code, late' = late, inTable' = inTable, reports' = reports, phase' = phase, drawn' = drawn,
     tty' = tty, lastExit' = lastExit, shellAlive' = shellAlive, hungUp' = hungUp,
+  }
+
+  // Ctrl+C with a Clojure job in the foreground: the shell, which owns the
+  // terminal, interrupts the job's thread (cljsh.exec/interrupt!).
+  action ctrlCThread = all {
+    tty == 0, Threads.contains(fgJob), job.get(fgJob) == Running, ends(fgJob, Interrupted),
+    inTable' = inTable, reports' = reports, phase' = phase, drawn' = drawn, tty' = tty,
+    lastExit' = lastExit, shellAlive' = shellAlive, hungUp' = hungUp,
   }
 
   action fgCmd(j: int): bool = all {
     atPrompt, inTable.get(j), job.get(j) != Gone,
     job' = if (job.get(j) == Stopped) job.set(j, Running) else job,
-    phase' = Fg(j), tty' = j, drawn' = false,
+    phase' = Fg(j), tty' = ownerOf(j), drawn' = false,
     code' = code, inTable' = inTable, late' = late.set(j, false), reports' = reports, lastExit' = lastExit, shellAlive' = shellAlive, hungUp' = hungUp,
   }
 
@@ -107,14 +124,14 @@ module jobsModel {
 
   // A job ends on its own (SIGTERM from elsewhere, in the replay).
   action jobEnds(j: int): bool = all {
-    job.get(j) == Running, ends(j, Ended),
+    job.get(j) == Running, ends(j, endCode(j)),
     inTable' = inTable, reports' = reports, phase' = phase, drawn' = drawn, tty' = tty,
     lastExit' = lastExit, shellAlive' = shellAlive, hungUp' = hungUp,
   }
 
   // A background job is stopped from elsewhere (SIGSTOP).
   action stopBg(j: int): bool = all {
-    job.get(j) == Running, not(isFg(phase, j)),
+    job.get(j) == Running, not(isFg(phase, j)), not(Threads.contains(j)),
     job' = job.set(j, Stopped),
     code' = code, late' = late, inTable' = inTable, reports' = reports, phase' = phase, drawn' = drawn, tty' = tty,
     lastExit' = lastExit, shellAlive' = shellAlive, hungUp' = hungUp,
@@ -183,15 +200,17 @@ module jobsModel {
     any { launchFg(j), launchBg(j), fgCmd(j), bgCmd(j), jobEnds(j), stopBg(j) },
     nondet sig = oneOf(Set(2, 20))
     promptKey(sig),
-    ctrlC, ctrlZ, fgReturns, reap,
+    ctrlC, ctrlZ, ctrlCThread, fgReturns, reap,
   }
 
   // ---------------------------------------------------------------- invariants
 
   // Exactly one group owns the terminal: the foreground job while one runs, else the shell.
-  val oneOwner = (phase == Prompt implies tty == 0) and Jobs.forall(j => isFg(phase, j) implies tty == j)
+  val oneOwner = (phase == Prompt implies tty == 0) and Jobs.forall(j => isFg(phase, j) implies tty == ownerOf(j))
   // A running foreground job always has the terminal, so its keys reach it.
-  val fgOwnsTerminal = Jobs.forall(j => (isFg(phase, j) and job.get(j) == Running) implies tty == j)
+  val fgOwnsTerminal = Jobs.forall(j => (isFg(phase, j) and job.get(j) == Running and not(Threads.contains(j))) implies tty == j)
+  // A Clojure job never owns the terminal and is never stopped.
+  val threadsNeverStop = Threads.forall(t => job.get(t) != Stopped and tty != t)
   // Ctrl+C and Ctrl+Z never end or stop the shell; only a hangup does.
   val shellSurvives = shellAlive or hungUp
   // A hangup leaves no job of the shell's running or stopped.
@@ -209,7 +228,7 @@ module jobsModel {
 
 // For TLC, every state of three jobs, and the tests.
 module jobsAll {
-  import jobsModel(NJobs = 3, Hangups = true).*
+  import jobsModel(NJobs = 3, Hangups = true, Threads = Set(3)).*
 
   // sleep 30, Ctrl+Z, fg, Ctrl+C: stopped (148), then interrupted (130), reported once.
   run stopFgInterruptTest =
@@ -234,17 +253,25 @@ module jobsAll {
       .then(launchFg(3)).then(hangup)
       .expect(not(shellAlive) and hangupEndsJobs and Jobs.forall(j => code.get(j) == HungUp))
 
+  // (form) &, fg, Ctrl+Z does nothing, Ctrl+C interrupts: 130, the shell kept the terminal.
+  run cljJobTest =
+    init.then(launchBg(3)).then(reap).then(fgCmd(3)).expect(tty == 0)
+      .then(promptKey(20)).expect(job.get(3) == Running)
+      .then(ctrlCThread).then(fgReturns)
+      .expect(lastExit == Interrupted and job.get(3) == Gone and reports.get(3) == 1)
+
   run ctrlCAtPromptTest =
     init.then(launchBg(1)).then(reap).then(promptKey(2)).then(promptKey(20))
       .expect(shellAlive and job.get(1) == Running)
 }
 
-// For simulation and the replay on real processes: two jobs.
+// For simulation and the replay on real processes: two process jobs and a
+// Clojure one.
 module jobs {
-  import jobsModel(NJobs = 2, Hangups = false).*
+  import jobsModel(NJobs = 3, Hangups = false, Threads = Set(3)).*
 }
 
-// The replay of a hangup after a random start: two jobs.
+// The replay of a hangup after a random start.
 module jobsHangup {
-  import jobsModel(NJobs = 2, Hangups = true).*
+  import jobsModel(NJobs = 3, Hangups = true, Threads = Set(3)).*
 }

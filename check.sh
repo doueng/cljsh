@@ -88,6 +88,12 @@ echo '== resize'
 # After the window shrinks (SIGWINCH) the next table fits the new width.
 python3 -I bench/pty.py script '\u00a0  ' test/session/resize.json -- bb -cp src -m cljsh.main | python3 -I test/resize_check.py
 
+echo '== Clojure jobs'
+# (form) & runs on a thread: reported at a prompt with its value in *1; fg
+# waits for one, where Ctrl+Z does nothing and Ctrl+C interrupts it (130).
+python3 -I bench/pty.py script '\u00a0  ' test/session/clj_jobs.json -- bb -cp src -m cljsh.main >/dev/null
+echo 'Clojure jobs ok'
+
 echo '== hangup and SIGTERM'
 # Closing the pane or SIGTERM ends the shell and every job it started.
 python3 -I test/hangup_session.py

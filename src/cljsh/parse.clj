@@ -20,7 +20,8 @@
   "Returns :clj when line is Clojure (first non-blank char is one of
   ( [ { # : ' ` @ or backslash), :blank when empty, else :shell. One mix:
   a leading form followed by a pipe, redirection, && or || is a command
-  line whose first stage is that form, as in (ls) | wc -l."
+  line whose first stage is that form, as in (ls) | wc -l, and so is one
+  followed by a lone & (a Clojure job). *1, *2, *3 and *e are Clojure."
   [line]
   (let [t (clojure.string/triml (or line ""))]
     (cond (= "" t) :blank
@@ -28,7 +29,9 @@
           (let [e (when (or (#{\( \[ \{} (first t)) (and (= \# (first t)) (#{\( \{} (second t))))
                     (scan-form t 0))
                 rest (when e (clojure.string/triml (subs t e)))]
-            (if (and rest (re-find #"^(\||>|&&|<)" rest)) :shell :clj))
+            (if (and rest (re-find #"^(\||>|&&|<|&\s*$)" rest)) :shell :clj))
+          ;; *1, *2, *3 and *e alone: the REPL's last values.
+          (re-matches #"\*[123e]" t) :clj
           :else :shell)))
 
 ;; ---------------------------------------------------------------- scanning

@@ -1,0 +1,14 @@
+[
+ {"sleep": 1.0, "send": "(do (Thread/sleep 1200) :job-finished) &\r", "expect": "[1] clj", "timeout": 5},
+ {"sleep": 0.3, "send": "jobs\r", "expect": "running", "timeout": 5},
+ {"sleep": 1.5, "send": "\r", "expect": "→ *1", "timeout": 5},
+ {"sleep": 0.3, "send": "*1\r", "expect": ":job-finished", "timeout": 5},
+ {"sleep": 0.3, "send": "(Thread/sleep 60000) &\r", "expect": "[1] clj", "timeout": 5},
+ {"sleep": 0.3, "send": "fg\r", "sleep": 0.6},
+ {"send": "\u001a", "sleep": 0.4},
+ {"send": "\u0003", "expect": "interrupted", "timeout": 5},
+ {"sleep": 0.3, "send": "echo status=$?\r", "expect": "status=130", "timeout": 5},
+ {"sleep": 0.3, "send": "seq 5 | (map parse-long) | (reduce +) &\r", "sleep": 0.8},
+ {"send": "fg\r", "expect": "15", "timeout": 5},
+ {"sleep": 0.3, "send": "exit\r", "sleep": 0.3}
+]

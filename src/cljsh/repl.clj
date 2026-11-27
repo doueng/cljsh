@@ -24,7 +24,7 @@
 (def ^:private incomplete? (lazy cljsh.parse/incomplete?))
 (def ^:private take-tty! (lazy cljsh.exec/take-tty!))
 (def ^:private reap-jobs! (lazy cljsh.exec/reap-jobs!))
-(def ^:private kill (lazy cljsh.posix/kill))
+(def ^:private interrupt! (lazy cljsh.exec/interrupt!))
 (def ^:private resume-report (lazy cljsh.resume/report))
 (def ^:private may-exit? (lazy cljsh.exec/may-exit?))
 (def ^:private hangup-jobs! (lazy cljsh.exec/hangup-jobs!))
@@ -149,7 +149,7 @@
     (reset! st/interrupt-hook
             (fn []
               (reset! interrupted-at (System/currentTimeMillis))
-              (doseq [g @st/current-pgids] (kill (- g) 2))
+              (interrupt!)
               (when-let [w @worker] (.interrupt ^Thread w))))
     (let [r (loop []
               (let [r (try (deref fut 50 ::pending)

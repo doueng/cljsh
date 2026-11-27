@@ -196,6 +196,50 @@
 
 (defn- job-line [job] (str "[" (:id job) "] " (name (:state job)) "  " (:cmd job)))
 
+(defn interrupt!
+  "Ctrl+C while a line runs: SIGINT to its process groups and an interrupt
+  to the threads running its Clojure (a foreground line, or a Clojure job
+  brought back with fg)."
+  []
+  (doseq [g @st/current-pgids] (px/kill (- g) px/SIGINT))
+  (doseq [^Thread t @st/current-threads] (.interrupt t)))
+
+;; A Clojure job: a pipeline that ends in Clojure, run with a trailing &, on
+;; a thread of its own. It has no process group, so it can be interrupted
+;; (fg, then Ctrl+C) but not stopped (verify/quint/jobs.qnt, thread jobs).
+
+(defn- clj-job-done
+  "The finished Clojure job's outcome: {:exit :value} or {:exit :error}."
+  [job]
+  (try {:exit 0 :value @(:future job)}
+       (catch java.util.concurrent.ExecutionException e
+         (let [c (.getCause e)]
+           (if (instance? InterruptedException c) {:exit 130 :error c} {:exit (or (:exit (ex-data c)) 1) :error c})))
+       (catch java.util.concurrent.CancellationException e {:exit 130 :error e})))
+
+(defn- start-clj-job!
+  "Runs f (the pipeline) on a thread as a background job; returns its id."
+  [cmd f]
+  (let [id (next-job-id)
+        thread (promise)
+        fut (future (deliver thread (Thread/currentThread)) (f))]
+    (swap! st/jobs assoc id {:id id :kind :clj :cmd cmd :state :running :future fut :thread thread})
+    (binding [*out* *err*] (println (str "[" id "] clj")))
+    id))
+
+(defn- clj-job-report!
+  "The line reporting a finished Clojure job; its value goes in *1, an
+  error in *e."
+  [job]
+  (let [{:keys [exit value error]} (clj-job-done job)
+        u (the-ns 'user)]
+    (if error
+      (do (intern u '*e error)
+          (str "[" (:id job) "] " (if (= exit 130) "interrupted" "failed") "  " (:cmd job)
+               (when-not (= exit 130) (str ": " (ex-message error)))))
+      (do (intern u '*1 value)
+          (str "[" (:id job) "] done  " (:cmd job) "  → *1")))))
+
 (defn foreground!
   "Runs job in the foreground until it ends or stops; updates the job table.
   Returns the exit code (148 when stopped, like bash's 128 + SIGTSTP)."
@@ -223,6 +267,7 @@
   (vec
    (for [[id job] @st/jobs
          :when (= :running (:state job))
+         :when (or (not= :clj (:kind job)) (realized? (:future job)))
          :let [job (reduce (fn [job pid]
                              (if (contains? (:codes job) pid)
                                job
@@ -234,24 +279,64 @@
                                    job))))
                            job (:pids job))
                job (if (every? (:codes job) (:pids job)) (assoc job :state :done) job)]
-         :when (not= :running (:state job))]
-     (do (if (= :done (:state job)) (swap! st/jobs dissoc id) (swap! st/jobs assoc id job))
-         (job-line job)))))
+         :when (or (= :clj (:kind job)) (not= :running (:state job)))]
+     (if (= :clj (:kind job))
+       (do (swap! st/jobs dissoc id) (clj-job-report! job))
+       (do (if (= :done (:state job)) (swap! st/jobs dissoc id) (swap! st/jobs assoc id job))
+           (job-line job))))))
 
 (defn- find-job [args]
   (let [id (some-> (first args) (str/replace #"^%" "") parse-long)]
     (or (if id (get @st/jobs id) (val (or (last @st/jobs) [nil nil])))
         (throw (ex-info (str "no such job" (when id (str " " id))) {})))))
 
-(defn fg! [args]
+(defn- wait-future
+  "::pending while f runs; ::done once it ended, with a value or an error."
+  [f ms]
+  (try (if (= ::pending (deref f ms ::pending)) ::pending ::done)
+       (catch java.util.concurrent.ExecutionException _ ::done)
+       (catch java.util.concurrent.CancellationException _ ::done)))
+
+(defn- fg-clj!
+  "fg for a Clojure job: wait for its thread in the foreground, where Ctrl+C
+  interrupts it. Returns {:exit :value}."
+  [job]
+  (let [^Thread t @(:thread job)]
+    (swap! st/current-threads conj t)
+    (try
+      (loop [] (when (= ::pending (wait-future (:future job) 50)) (recur)))
+      ;; Ctrl+C interrupts this thread too: let the job end, then report it.
+      (catch InterruptedException _
+        (.interrupt t)
+        (loop [n 0]
+          (when (and (< n 20) (= ::pending (try (wait-future (:future job) 50)
+                                                (catch InterruptedException _ ::pending))))
+            (recur (inc n))))
+        ;; A flag left set would make the next wait throw at once.
+        (Thread/interrupted))
+      (finally (swap! st/current-threads disj t)
+               (swap! st/jobs dissoc (:id job))))
+    (let [{:keys [exit value error]} (clj-job-done job)]
+      (when error
+        (intern (the-ns 'user) '*e error)
+        (binding [*out* *err*] (println (if (= exit 130) "interrupted" (str "error: " (ex-message error))))))
+      {:exit exit :value value})))
+
+(defn fg!
+  "Brings a job to the foreground. Returns its exit code, or for a Clojure
+  job {:exit :value}."
+  [args]
   (let [job (find-job args)]
     (binding [*out* *err*] (println (:cmd job)))
-    (give-tty! (:pgid job))
-    (px/kill (- (:pgid job)) px/SIGCONT)
-    (foreground! (assoc job :state :running))))
+    (if (= :clj (:kind job))
+      (fg-clj! job)
+      (do (give-tty! (:pgid job))
+          (px/kill (- (:pgid job)) px/SIGCONT)
+          (foreground! (assoc job :state :running))))))
 
 (defn bg! [args]
   (let [job (assoc (find-job args) :state :running)]
+    (when (= :clj (:kind job)) (throw (ex-info (str "bg: job " (:id job) " is Clojure, running already") {:exit 1})))
     (px/kill (- (:pgid job)) px/SIGCONT)
     (swap! st/jobs assoc (:id job) job)
     (binding [*out* *err*] (println (job-line job)))
@@ -323,14 +408,26 @@
 (defn- file-lines [path]
   (value/reader-lines (value/stream-reader (FileInputStream. ^String (st/resolve-path path))) nil))
 
+(declare run-plan)
+
 (defn run-pipeline
   "Runs one pipeline. mode :interactive lets a trailing program write to the
   terminal; :capture collects stdout of a trailing program as a string.
   Returns {:exit n} for a trailing program, {:value v :exit 0 :cleanup f}
   for a trailing Clojure stage (call cleanup after using v)."
-  [{:keys [stages]} {:keys [mode bg? cmd]}]
-  (let [plan (reduce (fn [plan s] (conj plan (classify-stage (peek plan) s))) [] stages)
-        n (count plan)
+  [{:keys [stages]} {:keys [mode bg? cmd plan]}]
+  (let [plan (or plan (reduce (fn [plan s] (conj plan (classify-stage (peek plan) s))) [] stages))]
+    (if (and bg? (not= :ext (:run (peek plan))))
+      ;; (form) &: a Clojure job on a thread of its own.
+      (do (start-clj-job! cmd (fn []
+                                (let [{:keys [value cleanup]} (run-pipeline nil {:mode :capture :cmd cmd :plan plan})]
+                                  (try (if (seq? value) (doall value) value)
+                                       (finally (when cleanup (cleanup)))))))
+          {:exit 0})
+      (run-plan plan mode bg? cmd))))
+
+(defn- run-plan [plan mode bg? cmd]
+  (let [n (count plan)
         pgid (atom nil)
         job (atom {:pids [] :codes {} :cmd cmd :state :running})
         to-close (atom [])
@@ -538,8 +635,12 @@
     "exit" (if (may-exit?)
              (throw (ex-info "exit" {:cljsh/exit (or (some-> (first args) parse-long) @st/last-exit)}))
              {::exit 1})
-    "jobs" (seq (for [[_ j] @st/jobs] {:job (:id j) :state (:state j) :pgid (:pgid j) :command (:cmd j)}))
-    "fg" {::exit (fg! args)}
+    "jobs" (do (doseq [l (reap-jobs!)] (binding [*out* *err*] (println l)))
+               (seq (for [[_ j] @st/jobs] {:job (:id j) :state (:state j) :kind (:kind j :process) :pgid (:pgid j) :command (:cmd j)})))
+    "fg" (let [r (fg! args)]
+           (cond (not (map? r)) {::exit r}
+                 (zero? (:exit r)) (:value r)
+                 :else {::exit (:exit r)}))
     "bg" (do (bg! args) nil)
     "export" (do (doseq [a args :let [[k v] (str/split a #"=" 2)]]
                    (swap! st/env assoc k (or v (get @st/env k ""))))
