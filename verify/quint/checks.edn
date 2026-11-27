@@ -13,6 +13,8 @@
  {:file "jobs.qnt" :main "jobsAll" :states 3650
   :invariants ["oneOwner" "fgOwnsTerminal" "shellSurvives" "noZombieAtPrompt" "reportedOnce"
                "reapedIffReported" "doneIsKnown" "exitCodes"]}
+ ;; Tests only: how a command word resolves (resolve-command).
+ {:file "pipeline.qnt" :main "resolution"}
  {:file "pipeline.qnt" :main "programs" :states 10
   :invariants ["bufferBounded" "conserved" "readsWhatWasWritten" "noBlockedWriter" "earlyEndIsNoFailure"]
   :properties ["ends"]}

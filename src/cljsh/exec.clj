@@ -114,21 +114,34 @@
     (edn/read-string s)
     s))
 
+(defn- user-fn
+  "The function name names in the user namespace. With not-core, only one
+  that is not clojure.core's: cljsh's table functions and yours."
+  ([name] (user-fn name false))
+  ([name not-core]
+   (let [v (try (ns-resolve (the-ns 'user) (symbol name)) (catch Exception _ nil))]
+     (when (and v (fn? @v) (not (and not-core (= 'clojure.core (some-> v meta :ns ns-name))))) v))))
+
 (defn resolve-command
   "What a command word runs: {:kind :shell|:command|:external|:clj-fn :name ...}.
   Order: ^name forces the program; shell built-ins; data commands; programs
-  on PATH; a Clojure function in the user namespace."
-  [name]
-  (cond
-    (str/starts-with? name "^") (let [n (subs name 1)] {:kind :external :name n :path (which n)})
-    (shell-builtins name) {:kind :shell :name name}
-    (contains? @st/commands name) {:kind :command :name name :sym (get @st/commands name)}
-    :else (if-let [p (which name)]
-            {:kind :external :name name :path p}
-            (let [v (try (ns-resolve (the-ns 'user) (symbol name)) (catch Exception _ nil))]
-              (if (and v (fn? @v))
-                {:kind :clj-fn :name name :var v}
-                {:kind :unknown :name name})))))
+  on PATH; a Clojure function in the user namespace. When values flow in
+  (values-in?, the stage before is Clojure or a data command) a Clojure
+  function other than clojure.core's comes before a program of the same
+  name, so ps | top 5 :mem and ls | sum :size use cljsh's top and sum, not
+  /bin/top and /bin/sum, while [{:a 1}] | cat still runs cat."
+  ([name] (resolve-command name false))
+  ([name values-in?]
+   (cond
+     (str/starts-with? name "^") (let [n (subs name 1)] {:kind :external :name n :path (which n)})
+     (shell-builtins name) {:kind :shell :name name}
+     (contains? @st/commands name) {:kind :command :name name :sym (get @st/commands name)}
+     :else (let [v (when values-in? (user-fn name true))
+                 p (when-not v (which name))
+                 v (or v (when-not p (user-fn name)))]
+             (cond v {:kind :clj-fn :name name :var v}
+                   p {:kind :external :name name :path p}
+                   :else {:kind :unknown :name name})))))
 
 (defn command-fn [{:keys [sym]}]
   (if (symbol? sym)
@@ -257,8 +270,9 @@
 (declare run-shell-builtin)
 
 (defn- classify-stage
-  "Expands a :cmd stage and decides how it runs."
-  [stage]
+  "Expands a :cmd stage and decides how it runs. prev is the plan of the
+  stage before, or nil."
+  [prev stage]
   (if (= :clj (:op stage))
     {:run :clj :f (stage-fn (:form stage)) :form (:form stage) :redirs (vec (:redirs stage))}
     (let [argv (expand-words (:words stage))
@@ -271,7 +285,7 @@
           redirs (into (vec extra-redirs) (:redirs stage))]
       (if (empty? argv)
         (do (swap! st/env merge assigns) {:run :noop})
-        (let [r (resolve-command (first argv))]
+        (let [r (resolve-command (first argv) (contains? #{:clj :shell} (:run prev)))]
           (case (:kind r)
             :external {:run :ext :argv (into [(or (:path r) (:name r))] (rest argv)) :env assigns :redirs redirs}
             :shell {:run :shell :argv argv :redirs redirs}
@@ -290,7 +304,7 @@
   Returns {:exit n} for a trailing program, {:value v :exit 0 :cleanup f}
   for a trailing Clojure stage (call cleanup after using v)."
   [{:keys [stages]} {:keys [mode bg? cmd]}]
-  (let [plan (mapv classify-stage stages)
+  (let [plan (reduce (fn [plan s] (conj plan (classify-stage (peek plan) s))) [] stages)
         n (count plan)
         pgid (atom nil)
         job (atom {:pids [] :codes {} :cmd cmd :state :running})

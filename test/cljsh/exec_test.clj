@@ -85,3 +85,17 @@
 (deftest aliases
   (swap! st/aliases assoc "say" "echo said")
   (is (= "said hi\n" (ex/capture "say hi"))))
+
+(deftest values-in-prefer-functions
+  ;; top, sum, uniq and column are programs too: with values flowing in,
+  ;; cljsh's function runs; with bytes flowing in, or first, the program.
+  (when (and (ex/which "sum") (ex/which "uniq"))
+    (is (= [0 [[3 2]]] (run "(list {:n 1} {:n 3} {:n 2}) | top 2 :n | column :n | (vec)")))
+    (is (= [0 [6]] (run "(list {:n 1} {:n 3} {:n 2}) | sum :n")))
+    (is (= "a\nb\n" (ex/capture "printf 'a\\na\\nb\\n' | uniq")))
+    (is (= :external (:kind (ex/resolve-command "sum"))))
+    (is (= :clj-fn (:kind (ex/resolve-command "sum" true))))
+    (is (= :external (:kind (ex/resolve-command "^sum" true))))))
+
+(deftest lines-passes-lines
+  (is (= [0 [2]] (run "printf 'a\\nb\\n' | lines | (count)"))))

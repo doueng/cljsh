@@ -45,9 +45,12 @@
   ((requiring-resolve 'cljsh.exec/capture) cmdline))
 
 (defn lines
-  "Runs a command line and returns its stdout as a vector of lines."
+  "Runs a command line and returns its stdout as a vector of lines. Given
+  lines (a program's output as a stage, cat f | lines), returns them."
   [cmdline]
-  (clojure.string/split-lines (sh cmdline)))
+  (if (string? cmdline)
+    (clojure.string/split-lines (sh cmdline))
+    (seq cmdline)))
 
 (defn sh-ok?
   "Runs a command line quietly; true when it exits 0."

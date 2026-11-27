@@ -21,7 +21,9 @@ processes and job control. Design: docs/design.html
   exit, jobs, fg, bg, export, unset, pwd, source, alias, history, nrepl); a data
   command (ls, ps, df, du, find, open, http, http-get, from, to, parse, env,
   sys, git-status, jj-status, jj-log, services, and your defcmds); a program on PATH; a Clojure function in the user namespace
-  (`| reverse`, `| take 5`).
+  (`| reverse`, `| take 5`). When values flow in, cljsh's table functions and
+  yours come before a program of the same name: `ps | top 5 :mem` and
+  `ls | sum :size` are cljsh's, `top` alone is the program.
 - Program to program is a kernel pipe. Program into Clojure is a lazy seq of
   lines. Clojure into a program is text: strings as is, seqs as lines, maps
   as JSON lines.

@@ -143,3 +143,44 @@ module shortIntoClojure {
   run eofTest = init.then(write).then(write).then(read).then(write).then(producerEnds).then(read).then(read).then(eof).then(cleanup)
     .expect(consumed == 3 and finished and not(failure))
 }
+
+// Which kind of stage a command word becomes (exec.clj resolve-command),
+// which decides the joint above. A Clojure function that is not
+// clojure.core's (cljsh's top, sum, uniq, column, or yours) wins over a
+// program of the same name only when values flow in; ^name always forces
+// the program.
+module resolution {
+  type Name = { forced: bool, builtin: bool, command: bool, program: bool, cljFn: bool, coreFn: bool }
+  type Kind = Shell | Command | Program | ClojureFn | Unknown
+
+  pure def resolve(n: Name, valuesIn: bool): Kind =
+    if (n.forced) Program
+    else if (n.builtin) Shell
+    else if (n.command) Command
+    else if (valuesIn and n.cljFn and not(n.coreFn)) ClojureFn
+    else if (n.program) Program
+    else if (n.cljFn) ClojureFn
+    else Unknown
+
+  pure val top = { forced: false, builtin: false, command: false, program: true, cljFn: true, coreFn: false }
+  pure val cat = { forced: false, builtin: false, command: false, program: true, cljFn: true, coreFn: true }
+  pure val reverse = { forced: false, builtin: false, command: false, program: false, cljFn: true, coreFn: true }
+
+  // ps | top 5 :mem runs cljsh's top; top alone runs the program.
+  run topTest = all {
+    assert(resolve(top, true) == ClojureFn),
+    assert(resolve(top, false) == Program),
+    assert(resolve(top.with("forced", true), true) == Program),
+  }
+  // [{:a 1}] | cat sends JSON lines to cat; ls | reverse is clojure.core's.
+  run coreTest = all {
+    assert(resolve(cat, true) == Program),
+    assert(resolve(reverse, true) == ClojureFn),
+    assert(resolve(reverse, false) == ClojureFn),
+  }
+  // Bytes in never pick a function over a program.
+  run bytesKeepProgramsTest = all {
+    assert(tuples(Set(true, false), Set(true, false)).forall(((f, c)) =>
+      resolve({ forced: false, builtin: false, command: false, program: true, cljFn: f, coreFn: c }, false) == Program)),
+  }
+}
