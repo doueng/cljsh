@@ -275,7 +275,7 @@ cat log.txt | (filter #(re-find #"ERROR" %)) | wc -l</code></pre>
 <h2>14. What done means</h2>
 <p>The design and your asks promised a shell you could use all day: what Nushell does with data, the programs you already run, and the habits your fish has. Each row below is one promise, the test that proves it, and its state. cljsh is done when every row says done.</p>
 <!-- checklist -->
-<p>18 of 26 done.</p>
+<p>19 of 26 done.</p>
 <table>
 <tr><th>item</th><th>what it means</th><th>state</th></tr>
 <tr><td colspan=3><i>Nushell's feature set</i></td></tr>
@@ -302,7 +302,7 @@ cat log.txt | (filter #(re-find #"ERROR" %)) | wc -l</code></pre>
 <tr><td>Rex panes</td><td>keys, Ctrl+Z, fg, Ctrl+C and Alt+Space in a real Rex pane <span class=dim>(REX=1 ./check.sh)</span></td><td>done</td></tr>
 <tr><td>Program Resume</td><td>a Rex pane comes back as cljsh in its folder (OSC 7577) <span class=dim>(resume_test)</span></td><td>done</td></tr>
 <tr><td>Cursor shapes</td><td>T223: none in insert mode, underscore in normal mode, the terminal's while a command runs <span class=dim>(jobctl session)</span></td><td>done</td></tr>
-<tr><td>Start from a stripped env</td><td>started without the Guix session env (a Rex autostart), cljsh loads it as your fish does (T219) <span class=dim>(env_test)</span></td><td><b>open</b></td></tr>
+<tr><td>Start from a stripped env</td><td>started without the Guix session env (a Rex autostart), cljsh loads it as your fish does (T219) <span class=dim>(guixenv_test, stripped env session)</span></td><td>done</td></tr>
 <tr><td>Start and latency budgets under load</td><td>first prompt, editor ready, echo and -c within budgets scaled by load <span class=dim>(bench/bench.clj)</span></td><td>done</td></tr>
 <tr><td colspan=3><i>Finish</i></td></tr>
 <tr><td>Benchmarks</td><td>a final run against fish and nu, in docs and bench/results.edn <span class=dim>(bench/results.edn)</span></td><td><b>open</b></td></tr>

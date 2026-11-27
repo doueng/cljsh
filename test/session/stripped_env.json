@@ -1,0 +1,1 @@
+[{"sleep": 1.0, "send": "printenv SSL_CERT_FILE; echo END-$?\r", "expect": "END-0", "timeout": 10}, {"sleep":0.3, "send": "exit\r", "sleep": 0.3}]

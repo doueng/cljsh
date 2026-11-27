@@ -67,6 +67,15 @@ if command -v quint >/dev/null; then
   bash test/jobs_mbt.sh
 fi
 
+if [ -r "$HOME/.guix-home/setup-environment" ]; then
+  echo '== stripped environment (T219)'
+  # Started with almost no environment, as a Rex autostart does, cljsh loads
+  # the Guix session's variables before the first line runs.
+  python3 -I bench/pty.py script '\u00a0  ' test/session/stripped_env.json -- \
+    env -i HOME="$HOME" PATH="$PATH" TERM=xterm-256color bb -cp src -m cljsh.main >/dev/null
+  echo 'stripped env ok'
+fi
+
 echo '== resize'
 # After the window shrinks (SIGWINCH) the next table fits the new width.
 python3 -I bench/pty.py script '\u00a0  ' test/session/resize.json -- bb -cp src -m cljsh.main | python3 -I test/resize_check.py
