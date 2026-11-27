@@ -19,8 +19,8 @@ processes and job control. Design: docs/design.html
   with it.
 - A command word runs, in order: `^name` the program; a shell built-in (cd,
   exit, jobs, fg, bg, export, unset, pwd, source, alias, history, nrepl); a data
-  command (ls, ps, df, find, open, http-get, from, to, parse, env, sys, and your
-  defcmds); a program on PATH; a Clojure function in the user namespace
+  command (ls, ps, df, du, find, open, http, http-get, from, to, parse, env,
+  sys, git-status, jj-status, jj-log, services, and your defcmds); a program on PATH; a Clojure function in the user namespace
   (`| reverse`, `| take 5`).
 - Program to program is a kernel pipe. Program into Clojure is a lazy seq of
   lines. Clojure into a program is text: strings as is, seqs as lines, maps

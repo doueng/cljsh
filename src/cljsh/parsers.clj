@@ -89,8 +89,50 @@
   [in]
   (for [l (lines-of in) :let [[k v] (str/split l #"=" 2)] :when v] {:name k :value v}))
 
+(defn jj-diff
+  "Output of jj diff --summary (or jj status's file lines): {:path :status},
+  :from for a rename or copy written as dir/{old => new}."
+  [in]
+  (for [l (lines-of in)
+        :let [[_ c path] (re-matches #"^([MADRC]) (.+)$" (str/trim l))]
+        :when c
+        :let [[_ pre old new post] (re-matches #"^(.*)\{(.*) => (.*)\}(.*)$" path)]]
+    (cond-> {:path (if new (str pre new post) path)
+             :status ({"M" :modified "A" :added "D" :deleted "R" :renamed "C" :copied} c)}
+      new (assoc :from (str pre old post)))))
+
+(defn herd
+  "Output of herd status: {:service :state}."
+  [in]
+  (loop [[l & more] (lines-of in) state nil acc []]
+    (if (nil? l)
+      acc
+      (if-let [[_ h] (re-matches #"^(\S.*):\s*$" l)]
+        (recur more (condp re-find (str/lower-case h)
+                      #"started|running" (if (re-find #"timer" (str/lower-case h)) :timer :running)
+                      #"stopped" :stopped
+                      #"one-shot" :one-shot
+                      #"timer" :timer
+                      (keyword (str/replace (str/lower-case h) #"\s+" "-")))
+               acc)
+        (if-let [[_ s] (re-matches #"^\s+[-+*]\s+(\S+).*$" l)]
+          (recur more state (conj acc {:service s :state state}))
+          (recur more state acc))))))
+
+(defn pairs
+  "Lines of KEY=\"value\" pairs (lsblk -P, blkid, /etc/os-release): one map
+  per line, or one map for a file of one pair per line."
+  [in]
+  (let [rows (for [l (lines-of in) :when (not (str/blank? l)) :when (not (str/starts-with? (str/trim l) "#"))]
+               (into {} (for [[_ k q v] (re-seq #"([A-Za-z_][\w.:-]*)=(?:\"((?:[^\"\\\\]|\\\\.)*)\"|(\S*))" l)]
+                          [(key-of k) (num-or-str (or q v ""))])))]
+    (if (every? #(= 1 (count %)) rows) (apply merge rows) rows)))
+
 (def parsers
   {:columns columns
+   :jj-diff jj-diff
+   :herd herd
+   :pairs pairs
    :df df
    :ps columns
    :free #(columns (cons (str "kind " (first (lines-of %))) (rest (lines-of %))))

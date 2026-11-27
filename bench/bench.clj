@@ -77,6 +77,14 @@
         lines (hyperfine (cond-> {:cljsh (str cljsh " -c 'seq 1 1000000 | (count)'")
                                   :fish "fish -c 'seq 1 1000000 | count'"}
                            nu (assoc :nu (str nu " -c '^seq 1 1000000 | lines | length'"))))
+        tree "/home/engstrand/guix/desktop"
+        du (hyperfine (cond-> {:cljsh (str cljsh " -c 'du " tree " | (map :size) | (reduce +)'")
+                               :fish (str "fish -c 'du -sb " tree "'")}
+                        nu (assoc :nu (str nu " -c 'du " tree " | get apparent'")))
+                      :runs (if quick? 3 7))
+        gst (hyperfine (cond-> {:cljsh (str cljsh " -c 'cd " root "; git-status | (count)'")
+                                :fish (str "fish -c 'cd " root "; git status --porcelain | count'")}
+                         nu (assoc :nu (str nu " -c 'cd " root "; git status --porcelain | lines | length'"))))
         pc (prompt-ms "prompt" marker cl) pf (prompt-ms "prompt" marker ["fish"])
         rc (prompt-ms "ready" marker cl)
         prompt {:cljsh (:median pc) :fish (:median pf)}
@@ -88,14 +96,14 @@
         reads (let [r (p/sh "bb" "-cp" (str root "/src") "-e" "(require 'cljsh.builtins) (doall (take 5 (cljsh.builtins/ps))) (print @cljsh.builtins/proc-reads)")]
                 (parse-long (str/trim (:out r))))]
     {:date (str (java.time.LocalDate/now)) :nu (some-> nu fs/parent fs/parent str)
-     :start-c start :ls-pipeline ls :ps-pipeline ps :program-pipe pipe :lines-into-clojure lines
+     :start-c start :ls-pipeline ls :ps-pipeline ps :program-pipe pipe :lines-into-clojure lines :du du :git-status gst
      :prompt prompt :prompt-p25 prompt-p25 :ready ready :ready-p25 ready-p25 :echo echo :ps-take-5-reads reads}))
 
 (defn fmt [x] (if (number? x) (format "%.1f" (double x)) (str x)))
 
 (defn report [res]
   (println (format "%-22s %10s %10s %10s" "benchmark (median ms)" "cljsh" "fish" "nu"))
-  (doseq [k [:prompt :prompt-p25 :ready :ready-p25 :echo :start-c :ls-pipeline :ps-pipeline :program-pipe :lines-into-clojure]]
+  (doseq [k [:prompt :prompt-p25 :ready :ready-p25 :echo :start-c :ls-pipeline :ps-pipeline :program-pipe :lines-into-clojure :du :git-status]]
     (let [m (get res k)]
       (println (format "%-22s %10s %10s %10s" (name k) (fmt (:cljsh m)) (fmt (:fish m)) (fmt (get m :nu "-"))))))
   (println "ps-take-5-reads" (:ps-take-5-reads res)))

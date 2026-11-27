@@ -13,9 +13,15 @@
 (lazy-fn open cljsh.builtins/open "Reads a file, parsing .json .edn .csv .tsv .toml .jsonl into data.")
 (lazy-fn http-get cljsh.builtins/http-get "GETs a URL; JSON bodies become data.")
 (lazy-fn sys cljsh.builtins/sys "Host, kernel, uptime, memory and load.")
+(lazy-fn du cljsh.builtins/du "Disk use as {:path :size :files} per entry of the folder, or per path given.")
+(lazy-fn http cljsh.builtins/http "(http :post url body): get post put patch delete head; JSON in and out.")
+(lazy-fn git-status cljsh.builtins/git-status "Changed paths as {:path :staged :worktree}; (meta (git-status)) has the branch.")
+(lazy-fn jj-status cljsh.builtins/jj-status "The working-copy change's paths as {:path :status}; its ids are the metadata.")
+(lazy-fn jj-log cljsh.builtins/jj-log "Revisions as maps; args go to jj log: (jj-log \"-r\" \"trunk()..@\").")
+(lazy-fn services cljsh.builtins/services "Your Shepherd services as {:service :state}.")
 (lazy-fn from cljsh.value/from "(from :json text) parses :json :jsonl :edn :csv :tsv :toml :lines.")
 (lazy-fn to cljsh.value/to "(to :csv rows) prints :json :jsonl :edn :csv :tsv.")
-(lazy-fn parse cljsh.parsers/parse "(parse :df text) parses a program's output: :columns :df :ps :free :kv :ls-l :git-status :passwd :mount :env.")
+(lazy-fn parse cljsh.parsers/parse "(parse :df text) parses a program's output: :columns :df :ps :free :kv :ls-l :git-status :jj-diff :herd :pairs :passwd :mount :env.")
 (lazy-fn table cljsh.table/render "(table v {:width 80}) renders v as the shell would.")
 
 (defn sh

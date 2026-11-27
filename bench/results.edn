@@ -1,26 +1,32 @@
 {:budgets
- ({:budget :prompt-ms, :value 23.4, :limit 30, :ok true}
-  {:budget :ready-ms, :value 27.77, :limit 30, :ok true}
-  {:budget :echo-ms, :value 1.33, :limit 5, :ok true}
-  {:budget :start-c-ms, :value 37.583035, :limit 45, :ok true}
+ ({:budget :prompt-ms, :value 20.66, :limit 30, :ok true}
+  {:budget :ready-ms, :value 27.93, :limit 30, :ok true}
+  {:budget :echo-ms, :value 2.95, :limit 5, :ok true}
+  {:budget :start-c-ms, :value 39.350542000000004, :limit 45, :ok true}
   {:budget :ls-pipeline,
-   :value 229.35380200000003,
-   :limit 257.836152,
+   :value 211.99504700000003,
+   :limit 263.909574,
    :ok true}
   {:budget :ps-take-5-reads, :value 5, :limit 6, :ok true}),
- :program-pipe {:cljsh 125.633092, :fish 126.947011, :nu 94.432156},
+ :program-pipe
+ {:cljsh 132.955345, :fish 131.177387, :nu 102.85370300000001},
  :date "2026-11-27",
- :ready {:cljsh 35.3, :fish 82.46},
+ :ready {:cljsh 38.23, :fish 78.66},
  :ps-pipeline
- {:cljsh 75.5306, :fish 37.233878000000004, :nu 196.87215400000002},
- :start-c {:cljsh 37.583035, :fish 27.81312, :nu 11.85131},
+ {:cljsh 75.70365600000001, :fish 37.175262000000004, :nu 189.534842},
+ :start-c
+ {:cljsh 39.350542000000004, :fish 21.515435000000004, :nu 11.665549},
  :lines-into-clojure
- {:cljsh 247.373884, :fish 79.474898, :nu 74.733833},
+ {:cljsh 248.13678600000003, :fish 81.219937, :nu 75.79806900000001},
  :ps-take-5-reads 5,
- :prompt {:cljsh 23.4, :fish 82.46},
- :echo {:cljsh 1.33, :fish 0.34},
+ :prompt {:cljsh 20.66, :fish 78.66},
+ :echo {:cljsh 2.95, :fish 0.59},
+ :du
+ {:cljsh 141.270598, :fish 78.94770100000001, :nu 56.422624000000006},
  :nu "/gnu/store/a2npaf0229ds0ms8m4hz1bgii2fzg46q-profile",
- :ready-p25 {:cljsh 27.77, :fish 63.38},
- :prompt-p25 {:cljsh 14.28, :fish 63.38},
+ :ready-p25 {:cljsh 27.93, :fish 67.44},
+ :git-status
+ {:cljsh 51.519994000000004, :fish 25.132679000000003, :nu 16.528055},
+ :prompt-p25 {:cljsh 15.83, :fish 67.44},
  :ls-pipeline
- {:cljsh 229.35380200000003, :fish 199.163003, :nu 257.836152}}
+ {:cljsh 211.99504700000003, :fish 208.161599, :nu 263.909574}}

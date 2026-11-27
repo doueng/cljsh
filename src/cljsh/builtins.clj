@@ -150,7 +150,121 @@
                         (sort (or (seq (.list dir)) [])))))]
     (mapcat (fn [root] (walk (File. ^String (st/resolve-path root)) root 1)) roots)))
 
-;; ------------------------------------------------------------ open, http, env
+;; ------------------------------------------------------------ du
+
+(defn- walk-size
+  "Apparent bytes (files and folders, as du -b counts) and file count under
+  path, not following links; what it cannot read counts as nothing. The
+  walk is babashka.fs's, compiled, so only the callbacks are interpreted."
+  [path]
+  (let [size (volatile! 0) files (volatile! 0)]
+    ((requiring-resolve 'babashka.fs/walk-file-tree) path
+     {:pre-visit-dir (fn [_ ^java.nio.file.attribute.BasicFileAttributes a] (vswap! size + (.size a)) :continue)
+      :visit-file (fn [_ ^java.nio.file.attribute.BasicFileAttributes a] (vswap! size + (.size a)) (vswap! files inc) :continue)
+      :visit-file-failed (fn [_ _] :skip-subtree)})
+    [@size @files]))
+
+(defn- tree-size
+  "walk-size of f, with f's own entries walked on several threads."
+  [^File f]
+  (if (and (.isDirectory f) (not (Files/isSymbolicLink (.toPath f))))
+    (reduce (fn [[s n] [s2 n2]] [(+ s s2) (+ n n2)])
+            [(.length f) 0]
+            (pmap #(walk-size (str f "/" %)) (or (seq (.list f)) [])))
+    (walk-size (str f))))
+
+(defn du
+  "Disk use: for each path (default each entry of the working directory),
+  {:path :size :files}, apparent bytes, links not followed; lazy, one entry
+  at a time. -a includes hidden entries. ^du is the program."
+  [& args]
+  (let [[flags paths] (flags+args args)
+        paths (or (seq paths)
+                  (sort (cond->> (seq (.list (File. ^String @st/cwd))) (not (flags \a)) (remove #(str/starts-with? % ".")))))]
+    (for [p paths
+          :let [[size files] (tree-size (File. ^String (st/resolve-path p)))]]
+      {:path p :size size :files files})))
+
+;; ------------------------------------------------------------ git, jj, herd
+
+(defn- program-out
+  "stdout of argv run in the shell's folder and environment; throws with
+  its stderr when it fails."
+  [& argv]
+  (let [r @(apply babashka.process/process {:dir @st/cwd :env @st/env :out :string :err :string} argv)]
+    (when-not (zero? (:exit r))
+      (throw (ex-info (str (first argv) ": " (str/trim (:err r))) {:exit (:exit r)})))
+    (:out r)))
+
+(defn git-status
+  "git status as data: one map per changed path, {:path :staged :worktree}
+  (each :modified :added :deleted :renamed :copied :unmerged :untracked or
+  nil), :from for a rename. The branch is the seq's metadata: (meta *1)."
+  [& args]
+  (let [out (apply program-out "git" "status" "--porcelain" "--branch" args)
+        [head & lines] (str/split-lines out)
+        [_ branch upstream] (re-find #"^## (\S+?)(?:\.\.\.(\S+))?(?: |$)" (str head))
+        ahead (some-> (re-find #"ahead (\d+)" (str head)) second parse-long)
+        behind (some-> (re-find #"behind (\d+)" (str head)) second parse-long)]
+    (with-meta (vec ((requiring-resolve 'cljsh.parsers/git-status) lines))
+      {:branch branch :upstream upstream :ahead (or ahead 0) :behind (or behind 0)})))
+
+(defn jj-status
+  "jj's working-copy change as data: one map per changed path, {:path
+  :status} (:modified :added :deleted :renamed :copied), :from for a rename
+  or copy. The change is the metadata: (meta *1) gives :change :commit
+  :description :conflict."
+  [& args]
+  (let [rev (or (first args) "@")
+        info (program-out "jj" "log" "--no-graph" "-r" rev "-T"
+                          "change_id.short() ++ \"\\t\" ++ commit_id.short() ++ \"\\t\" ++ conflict ++ \"\\t\" ++ description.first_line() ++ \"\\n\"")
+        [change commit conflict desc] (str/split (str/trim-newline info) #"\t" 4)]
+    (with-meta (vec ((requiring-resolve 'cljsh.parsers/jj-diff) (program-out "jj" "diff" "--summary" "-r" rev)))
+      {:change change :commit commit :conflict (= "true" conflict) :description (or desc "")})))
+
+(defn jj-log
+  "jj log as data: {:change :commit :author :time :bookmarks :empty
+  :conflict :description} for each revision; arguments go to jj log, as
+  in jj-log -r 'trunk()..@'."
+  [& args]
+  (let [tmpl (str "change_id.short() ++ \"\\t\" ++ commit_id.short() ++ \"\\t\" ++ author.email() ++ \"\\t\""
+                  " ++ committer.timestamp().format(\"%Y-%m-%dT%H:%M:%S%:z\") ++ \"\\t\" ++ bookmarks.join(\",\") ++ \"\\t\""
+                  " ++ empty ++ \"\\t\" ++ conflict ++ \"\\t\" ++ description.first_line() ++ \"\\n\"")
+        out (apply program-out "jj" "log" "--no-graph" "-T" tmpl args)]
+    (for [l (str/split-lines out) :when (not (str/blank? l))
+          :let [[change commit author time bookmarks empty conflict desc] (str/split l #"\t" 8)]]
+      {:change change :commit commit :author author
+       :time (try (java.time.OffsetDateTime/parse time) (catch Exception _ time))
+       :bookmarks (if (str/blank? bookmarks) [] (str/split bookmarks #","))
+       :empty (= "true" empty) :conflict (= "true" conflict) :description (or desc "")})))
+
+(defn services
+  "Your Shepherd services (herd status) as {:service :state}, :state
+  :running, :stopped, :one-shot or :timer."
+  [& _]
+  ((requiring-resolve 'cljsh.parsers/herd) (program-out "herd" "status")))
+
+;; ------------------------------------------------------------ http
+
+(defn http
+  "An HTTP request: http get URL, http post URL BODY, also put, patch,
+  delete and head. A map or seq body is sent as JSON; piped input is the
+  body. A JSON response is parsed into data; others are strings. Throws on
+  a status of 400 or more, with the response in ex-data."
+  [method url & [body]]
+  (let [request (requiring-resolve 'babashka.http-client/request)
+        json? (or (map? body) (sequential? body))
+        resp (request (cond-> {:method (keyword (str/lower-case (name method))) :uri url :throw false}
+                        (some? body) (assoc :body (if json? ((requiring-resolve 'cheshire.core/generate-string) body) (str body)))
+                        json? (assoc :headers {"content-type" "application/json"})))
+        ct (str (get-in resp [:headers "content-type"]))]
+    (when (>= (:status resp) 400)
+      (throw (ex-info (str "http " (name method) ": " (:status resp) " " url) {:status (:status resp) :body (:body resp)})))
+    (cond (= :head (keyword (str/lower-case (name method)))) (:headers resp)
+          (str/includes? ct "json") (value/from :json (:body resp))
+          :else (:body resp))))
+
+;; ------------------------------------------------------------ open, http-get, env
 
 (defn open
   "Reads a file and parses it by extension: .json .jsonl .edn .csv .tsv
