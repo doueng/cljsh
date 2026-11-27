@@ -15,3 +15,9 @@
     (is (= "       ^^^" (nth lines 2))))
   (let [lines (e/render (ex-info "boom" {} (ex-info "inner cause" {})) nil false)]
     (is (= ["error: boom" "  caused by ExceptionInfo: inner cause"] lines))))
+
+(deftest data-the-message-says-is-not-repeated
+  (is (= ["error: ls: no such file or directory: /x"]
+         (vec (e/render (ex-info "ls: no such file or directory: /x" {:path "/x"}) nil false))))
+  (is (= ["error: bad {:n 2}"]
+         (vec (e/render (ex-info "bad" {:n 2 :path "bad"}) nil false)))))

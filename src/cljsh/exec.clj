@@ -347,11 +347,11 @@
                                           (do (px/kill pid px/SIGTERM) pid)))]
                         (when (seq (:pids @job))
                           (let [j (wait-job! @job)
-                                bad (first (for [pid (:pids j) :let [c (get (:codes j) pid)]
-                                                 :when (and (not (killed pid)) (not (#{0 (+ 128 px/SIGPIPE)} c)))]
-                                             c))]
+                                [bad c] (first (for [pid (:pids j) :let [c (get (:codes j) pid)]
+                                                     :when (and (not (killed pid)) (not (#{0 (+ 128 px/SIGPIPE)} c)))]
+                                                 [(get-in @job [:names pid] cmd) c]))]
                             (when bad
-                              (throw (ex-info (str cmd ": a program exited with " bad) {:cmd cmd :exit bad})))))))})
+                              (throw (ex-info (str bad ": exited with " c) {:cmd bad :exit c})))))))})
         (let [stg (nth plan i)
               last? (= i (dec n))]
           (case (:run stg)
@@ -393,7 +393,7 @@
                                (doseq [fd (remove nil? [in-fd out-r out-w (second writer)])] (px/close fd))
                                (throw (ex-info (ex-message e) (assoc (ex-data e) :exit 127)))))]
                    (when (nil? @pgid) (reset! pgid pid) (swap! st/current-pgids conj pid))
-                   (swap! job update :pids conj pid)
+                   (swap! job #(-> % (update :pids conj pid) (assoc-in [:names pid] (str (fs/file-name (first (:argv stg)))))))
                    (when in-fd (px/close in-fd))
                    (when out-w (px/close out-w))
                    (when writer (writer-thread (first writer) (second writer)))

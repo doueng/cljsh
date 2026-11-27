@@ -50,7 +50,7 @@
   [^String line ^String word]
   (when (and line word (seq word))
     (some (fn [m] (let [i (.start ^java.util.regex.Matcher m)] i))
-          (let [mt (re-matcher (re-pattern (str "(?<![^\\s|(;&])" (java.util.regex.Pattern/quote word) "(?![^\\s|);&])")) line)]
+          (let [mt (re-matcher (re-pattern (str "(?<![^\\s|(;&^])" (java.util.regex.Pattern/quote word) "(?![^\\s|);&])")) line)]
             (when (.find mt) [mt])))))
 
 (defn- root-cause [^Throwable e]
@@ -85,7 +85,9 @@
                    unresolved (suggest unresolved (symbol-names)))
         cause (root-cause e)
         shown-data (when (and d (not (:exit d)))
-                     (not-empty (dissoc d :type :sci/error :file :line :column :phase :cmd :exit)))]
+                     (not-empty (into {} (remove (fn [[_ v]] (and (or (string? v) (number? v) (keyword? v))
+                                                                        (str/includes? msg (if (keyword? v) (name v) (str v))))))
+                                        (dissoc d :type :sci/error :file :line :column :phase :cmd :exit))))]
     (remove nil?
             (concat
              [(str (style "31" "error:") " " msg (when shown-data (str " " (pr-str shown-data))))]
