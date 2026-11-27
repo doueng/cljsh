@@ -1,0 +1,27 @@
+;; bb verify:quint typechecks, tests and simulates these models, then TLC
+;; checks every state of each, one rule per run (quint.checks, T220).
+;; :states is the number of distinct states TLC finds; update it when you
+;; change a model's state space. The *All modules are the small bounds for
+;; TLC; the others, larger, are simulated and replayed on the real code.
+[{:file "editor.qnt" :main "editorAll" :states 10916
+  :invariants ["cursorInBuffer" "yankInBuffer" "yankShowsRing" "ringBounded" "searchShowsHistory"
+                "bufferBounded" "killsBounded" "searchBounded"]}
+ ;; Tests only: the larger bounds the replay uses.
+ {:file "editor.qnt" :main "editor"}
+ {:file "reader.qnt" :main "readerAll" :states 8275
+  :invariants ["ranComplete" "modeByFirstChar" "newlineOnlyWhenOpen" "typeOK"]}
+ {:file "jobs.qnt" :main "jobsAll" :states 3650
+  :invariants ["oneOwner" "fgOwnsTerminal" "shellSurvives" "noZombieAtPrompt" "reportedOnce"
+               "reapedIffReported" "doneIsKnown" "exitCodes"]}
+ {:file "pipeline.qnt" :main "programs" :states 10
+  :invariants ["bufferBounded" "conserved" "readsWhatWasWritten" "noBlockedWriter" "earlyEndIsNoFailure"]
+  :properties ["ends"]}
+ {:file "pipeline.qnt" :main "valueIntoProgram" :states 10
+  :invariants ["bufferBounded" "conserved" "readsWhatWasWritten" "noBlockedWriter" "earlyEndIsNoFailure"]
+  :properties ["ends"]}
+ {:file "pipeline.qnt" :main "programIntoClojure" :states 12
+  :invariants ["bufferBounded" "conserved" "readsWhatWasWritten" "noBlockedWriter" "earlyEndIsNoFailure"]
+  :properties ["ends"]}
+ {:file "pipeline.qnt" :main "shortIntoClojure" :states 14
+  :invariants ["bufferBounded" "conserved" "readsWhatWasWritten" "noBlockedWriter" "earlyEndIsNoFailure"]
+  :properties ["ends"]}]

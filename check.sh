@@ -58,6 +58,15 @@ if ! grep -qF 'SHELL-ENDED' <<<"$out"; then echo 'keys: Ctrl+D did not end the s
 if tr -d '\r' <<<"$out" | grep -qx 'never-ran'; then echo 'keys: Ctrl+C ran the line'; exit 1; fi
 echo 'keys ok'
 
+if command -v quint >/dev/null; then
+  echo '== Quint models (verify/quint) and model-based tests'
+  # Typecheck, tests and a seeded simulation of every model; TLC too unless QUICK.
+  bb verify:quint ${QUICK:+--quick}
+  # Quint traces replayed on the real editor, Enter, and job control (in a pty).
+  bb -cp src:test -m cljsh.test-runner cljsh.editor-mbt-test cljsh.reader-mbt-test
+  bash test/jobs_mbt.sh
+fi
+
 echo '== streaming'
 # A slow endless stream prints as it comes, and Ctrl+C ends it.
 python3 -I bench/pty.py script '\u00a0  ' test/session/stream.json -- bb -cp src -m cljsh.main >/dev/null

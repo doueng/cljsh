@@ -62,7 +62,9 @@ word at fault and suggest close names.
 ## Config
 
 ~/.config/cljsh/init.clj is Clojure: `defalias`, `defcmd`, `set-prompt!`.
-See config/init.clj. History is ~/.local/share/cljsh/history. `nrepl` starts
+See config/init.clj. ~/.config/cljsh/keymap.edn rebinds keys, for example
+`{:insert {"ctrl+f" "cljsh-accept-suggestion-and-run"} :editing-mode :vi}`.
+History is ~/.local/share/cljsh/history. `nrepl` starts
 an nREPL server in the shell for live redefinition from your editor.
 
 ## Run, test, measure
@@ -76,3 +78,25 @@ an nREPL server in the shell for live redefinition from your editor.
 bench/pty.py runs a shell in a pseudo-terminal and answers terminal queries,
 to time the first prompt and keystroke echo. bench/results.edn holds the last
 benchmark run.
+
+## Formal model
+
+verify/quint holds Quint models of the shell: editor.qnt (buffer, cursor,
+kill ring, yank, Up/Down history search, multi-line), reader.qnt (the paren
+rule and Enter), jobs.qnt (process groups, terminal ownership, Ctrl+C and
+Ctrl+Z, fg, bg, reaping and reports) and pipeline.qnt (the value-to-bytes
+boundary, backpressure, early exit, SIGPIPE). Their invariants include: the
+cursor stays in the buffer, one group owns the terminal, Ctrl+C never ends the
+shell, no zombie at a prompt, each finished job is reported once, and a
+consumer that stops early ends the pipeline without failing it.
+
+    bb verify:quint            # typecheck, tests, simulation, then TLC (checks.edn)
+    bb verify:quint --quick    # without TLC
+    bb test:mbt                # Quint traces replayed on the real code
+
+The model-based tests replay `quint run --mbt` traces on cljsh.edit
+(test/cljsh/editor_mbt_test.clj), on Enter (reader_mbt_test.clj) and on the
+real job control with sleep processes in a pty (test/jobs_mbt.clj). Property
+tests in the T231 style (generators in test/cljsh/gens) cover the editor, the
+key codec and real pipelines that end early. ./check.sh runs all of it when
+quint is installed.

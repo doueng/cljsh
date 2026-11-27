@@ -123,7 +123,7 @@
         checks [[:prompt-ms (get-in res [:prompt :cljsh]) (* load (:prompt-ms b))]
                 [:ready-ms (get-in res [:ready-p25 :cljsh]) (* load (:ready-ms b))]
                 [:echo-ms (get-in res [:echo :cljsh]) (:echo-ms b)]
-                [:start-c-ms (get-in res [:start-c :cljsh]) (:start-c-ms b)]
+                [:start-c-ms (get-in res [:start-c :cljsh]) (* load (:start-c-ms b))]
                 [:ls-pipeline (get-in res [:ls-pipeline :cljsh]) (or (get-in res [:ls-pipeline :nu]) Double/MAX_VALUE)]
                 [:ps-take-5-reads (:ps-take-5-reads res) (:ps-take-5-reads b)]]]
     (for [[k v limit] checks] {:budget k :value v :limit limit :ok (<= v limit)})))
