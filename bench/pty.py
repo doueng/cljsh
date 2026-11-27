@@ -125,6 +125,11 @@ def main():
             for st in steps:
                 if 'send' in st:
                     s.send(st['send'].encode('utf-8'))
+                if 'resize' in st:
+                    # TIOCSWINSZ on the master: the kernel sends SIGWINCH.
+                    import fcntl, termios, struct
+                    rows, cols = st['resize']
+                    fcntl.ioctl(s.fd, termios.TIOCSWINSZ, struct.pack('HHHH', rows, cols, 0, 0))
                 if 'sleep' in st:
                     time.sleep(st['sleep'])
                 if 'expect' in st:

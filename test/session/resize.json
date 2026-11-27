@@ -1,0 +1,6 @@
+[
+ {"sleep": 0.8, "send": "(repeat 3 {:a (apply str (repeat 70 \"a\")) :b (apply str (repeat 70 \"b\"))})\r", "expect": "bbbb", "timeout": 10},
+ {"sleep": 0.3, "resize": [40, 60], "sleep": 0.3},
+ {"send": "echo RESIZED; (repeat 3 {:a (apply str (repeat 70 \"a\")) :b (apply str (repeat 70 \"b\"))})\r", "expect": "RESIZED", "timeout": 10},
+ {"sleep": 1.0, "send": "exit\r", "sleep": 0.3}
+]

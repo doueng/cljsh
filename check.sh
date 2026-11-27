@@ -67,6 +67,10 @@ if command -v quint >/dev/null; then
   bash test/jobs_mbt.sh
 fi
 
+echo '== resize'
+# After the window shrinks (SIGWINCH) the next table fits the new width.
+python3 -I bench/pty.py script '\u00a0  ' test/session/resize.json -- bb -cp src -m cljsh.main | python3 -I test/resize_check.py
+
 echo '== hangup and SIGTERM'
 # Closing the pane or SIGTERM ends the shell and every job it started.
 python3 -I test/hangup_session.py
