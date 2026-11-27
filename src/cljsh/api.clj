@@ -24,6 +24,20 @@
 (lazy-fn parse cljsh.parsers/parse "(parse :df text) parses a program's output: :columns :df :ps :free :kv :ls-l :git-status :jj-diff :herd :pairs :passwd :mount :env.")
 (lazy-fn table cljsh.table/render "(table v {:width 80}) renders v as the shell would.")
 
+(defmacro ^:private lazy-std
+  "Each name in cljsh.std/names as a fn that loads cljsh.std on first use;
+  :cljsh/impl names the real fn, whose doc help shows."
+  [& names]
+  `(do ~@(for [n names]
+           `(defn ~(vary-meta n assoc :cljsh/impl (list 'quote (symbol "cljsh.std" (name n)))) [& args#]
+              (apply (requiring-resolve '~(symbol "cljsh.std" (name n))) args#)))))
+
+(lazy-std where select reject column columns sort-desc top uniq uniq-by count-by group-rows sum avg stats
+          rename insert update-col compact enumerate find-text transpose length each default flatten-rows window)
+
+(lazy-fn help cljsh.help/help "(help), (help \"where\"), (help \"commands\"): the rules, one doc, or all commands.")
+(lazy-fn describe cljsh.help/describe "What a value is: (describe (ls)) gives \"lazy seq of 23 maps {:name string, ...}\".")
+
 (defn sh
   "Runs a command line and returns its stdout as a string. Throws on a
   non-zero exit. (sh \"git rev-parse HEAD\")"

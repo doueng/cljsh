@@ -113,7 +113,12 @@ td.r,th.r{text-align:right;font-variant-numeric:lining-nums tabular-nums}
 <p>Nushell had to invent a language for those values. Clojure has one you already write every day: a record is a map, a table is a sequence of maps, and a stream is a <b>lazy sequence</b>, one whose items are made only when something reads them. <code>->></code> is the pipe.</p>
 <pre><code>(->> (ls) (filter #(> (:size %) 10240)) (sort-by :size) reverse)</code></pre>
 <p>Each nushell word has a core function already: <code>where</code> is <code>filter</code>, <code>sort-by</code> is <code>sort-by</code>, <code>first 5</code> is <code>take 5</code>, <code>group-by</code> is <code>group-by</code>. The shell adds only the parts Clojure lacks: commands that return maps (<code>ls</code>, <code>ps</code>, <code>df</code>), drawing tables, and running programs.</p>
-<p class=so><b>So:</b> in Clojure a table is a seq of maps and a stream is a lazy seq, so the shell needs no new data language, only built-ins, tables and process control.</p>
+<p>Some nushell words are still shorter than their Clojure: <code>where size &gt; 10kb</code> is a <code>filter</code> with an anonymous function. So cljsh adds a small library of plain functions, each taking the rows last so it threads with <code>->></code> and works as a stage: <code>where</code>, <code>select</code>, <code>reject</code>, <code>column</code> (nushell's get), <code>sort-desc</code>, <code>top</code>, <code>uniq-by</code>, <code>count-by</code>, <code>group-rows</code>, <code>sum</code>, <code>avg</code>, <code>stats</code>, <code>rename</code>, <code>insert</code>, <code>default</code>, <code>find-text</code>, <code>transpose</code>, <code>window</code> and a few more. None shadows a core name, and they stay lazy where filter and map are.</p>
+<pre><code>ls | where :size gt 10kb | sort-desc :size | select :name :size
+ps | count-by :user
+(->> (ls) (where :size > "10kb") (column :name))</code></pre>
+<p>In a command line <code>&gt;</code> redirects, as in every shell, so <code>where</code> also takes the words gt, ge, lt, le, eq, ne and like; inside a form the Clojure functions work. 10kb is 10,000 bytes and 10kib 10,240, as in nushell. A word such as <code>dir</code> matches a keyword column.<span class=sn></span><span class=sidenote>src/cljsh/std.clj, loaded on first use. <code>ls /gnu/store | where :size gt 10kb | sort-desc :size | length</code> takes 210 ms, nu's same line 238.</span></p>
+<p class=so><b>So:</b> in Clojure a table is a seq of maps and a stream is a lazy seq, so the shell needs no new data language, only built-ins, a few table functions, tables and process control.</p>
 </section>
 
 <section id=s5>
@@ -202,7 +207,13 @@ cat log.txt | (filter #(re-find #"ERROR" %)) | wc -l</code></pre>
 <p>A program's exit code is kept in <code>$?</code> and shown in red in the prompt when it is not 0, as fish does. <code>&amp;&amp;</code> and <code>||</code> branch on it.</p>
 <p>Inside Clojure, a program that fails while Clojure reads it is reported when the line is done: an <code>ex-info</code> with <code>:cmd</code> and <code>:exit</code>, after any value was printed. So a failure cannot pass silently as a short list. A program Clojure stopped reading early, as in <code>yes | (take 2)</code>, is ended by the shell and is not a failure.<span class=sn></span><span class=sidenote>Checking at the end of the seq instead needs a hook after the last line. Through <code>concat</code> that doubled the time to read a million lines (90 to 205 ms), so the check moved to the end of the line.</span> The last exception is kept in <code>*e</code>, as in a REPL, and the shell prints one line, not a stack trace.</p>
 <p>From Clojure code, <code>(sh "git rev-parse HEAD")</code> returns a program's output and throws on a non-zero exit, so <code>try</code> catches it; <code>(sh-ok? …)</code> answers true or false.</p>
-<p class=so><b>So:</b> exit codes drive <code>&amp;&amp;</code> and the prompt; a failed program in a Clojure pipeline is reported, and from code it is an exception you can catch.</p>
+<p>An error reads in three parts: what went wrong, the line you typed with a red caret under the word at fault, and a guess when the word looks mistyped.</p>
+<pre><code>error: gti: command not found
+  gti status
+  ^^^
+  did you mean git?</code></pre>
+<p>The caret comes from the word a command line could not run, or from the column the Clojure reader recorded for an unknown symbol. Guesses are names within one edit for short words and two for longer ones, a swap of two letters counting as one, among commands, programs on PATH and the functions in your namespace. A wrapped exception adds its root cause. <code>help</code> gives the rules, <code>help NAME</code> the doc of any command, function, alias or program, <code>help commands</code> a table of all of them, and <code>describe</code> says what a value is, as nushell's does: <code>ls | describe</code> gives <code>lazy seq of 23 maps {:name string, :type keyword, :size integer, …}</code>.<span class=sn></span><span class=sidenote>src/cljsh/errors.clj and src/cljsh/help.clj.</span></p>
+<p class=so><b>So:</b> exit codes drive <code>&amp;&amp;</code> and the prompt; a failed program in a Clojure pipeline is reported, and from code it is an exception you can catch; an error points at what you typed and guesses what you meant.</p>
 </section>
 
 <section id=s11>

@@ -48,7 +48,7 @@
               (cond (and (instance? clojure.lang.ExceptionInfo r) (contains? (ex-data r) :cljsh/exit))
                     (:cljsh/exit (ex-data r))
                     (instance? Throwable r)
-                    (do (binding [*out* *err*] (println (str "error: " (or (ex-message r) r))))
+                    (do ((requiring-resolve 'cljsh.run/print-error) r line)
                         (reset! st/last-exit (or (:exit (ex-data r)) 1))
                         (recur more ""))
                     :else (recur more "")))))))))

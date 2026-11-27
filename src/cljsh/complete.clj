@@ -28,7 +28,8 @@
         names))))
 
 (defn command-names []
-  (concat (keys @st/commands) exec/shell-builtins (keys @st/aliases) (executables)))
+  (concat (keys @st/commands) exec/shell-builtins (keys @st/aliases)
+          (map str @(requiring-resolve 'cljsh.std/names)) (executables)))
 
 (defn- in-form?
   "True when position i of line is inside a Clojure form."
@@ -71,7 +72,9 @@
    "jj-status" [:path :status :from]
    "jj-log" [:change :commit :author :time :bookmarks :empty :conflict :description]
    "services" [:service :state]
-   "sys" [:host :kernel :uptime-s :mem-total :mem-available :swap-used :load]})
+   "sys" [:host :kernel :uptime-s :mem-total :mem-available :swap-used :load]
+   "count-by" [:value :count] "enumerate" [:index :item] "transpose" [:key :value]
+   "help" [:name :kind :doc]})
 
 (def parse-keys
   "Keys of what parse KIND returns, when they are fixed."
@@ -88,7 +91,8 @@
   "Clojure stages that pass rows through with the same keys."
   #{"filter" "remove" "sort-by" "sort" "take" "drop" "take-while" "drop-while" "take-last"
     "drop-last" "reverse" "distinct" "dedupe" "shuffle" "first" "last" "second" "rand-nth"
-    "where" "sort-desc" "uniq" "uniq-by" "limit" "skip" "head" "tail" "find-first" "vec" "doall"})
+    "where" "sort-desc" "uniq" "uniq-by" "top" "find-text" "compact" "default" "select" "reject"
+    "insert" "update-col" "vec" "doall"})
 
 (defn- stage-keys
   "Keys of what a stage's text produces, or :same when it passes its input

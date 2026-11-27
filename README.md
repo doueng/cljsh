@@ -38,6 +38,18 @@ processes and job control. Design: docs/design.html
 - In a Rex pane cljsh reports itself (OSC 7577), so after a restart the pane
   comes back as cljsh.
 
+## Table functions, help, errors
+
+`where select reject column columns sort-desc top uniq uniq-by count-by
+group-rows sum avg stats rename insert update-col default compact enumerate
+find-text transpose length each flatten-rows window` take the rows last:
+
+    ls | where :size gt 10kb | sort-desc :size | select :name :size
+    (->> (ps) (top 5 :mem) (column :name))
+
+`help`, `help NAME`, `help commands`; `ls | describe`. Errors point at the
+word at fault and suggest close names.
+
 ## Config
 
 ~/.config/cljsh/init.clj is Clojure: `defalias`, `defcmd`, `set-prompt!`.

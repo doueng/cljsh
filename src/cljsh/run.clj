@@ -26,15 +26,14 @@
       (intern u '*2 @(ns-resolve u '*1))
       (intern u '*1 v))))
 
-(defn print-error [^Throwable e]
-  (intern (the-ns 'user) '*e e)
-  (binding [*out* *err*]
-    (let [d (ex-data e)
-          msg (if (instance? InterruptedException e) "interrupted" (or (ex-message e) (str (class e))))]
-      (println (str "\u001b[31merror:\u001b[0m " msg
-                    (when (and d (not (:exit d)) (seq (dissoc d :type :sci/error :file :line :column)))
-                      (str " " (pr-str (dissoc d :type :sci/error :file :line :column)))))))
-    (flush)))
+(defn print-error
+  "Prints e, thrown by line (the text typed, when known): cljsh.errors."
+  ([e] (print-error e nil))
+  ([^Throwable e line]
+   (intern (the-ns 'user) '*e e)
+   (binding [*out* *err*]
+     (doseq [l ((requiring-resolve 'cljsh.errors/render) e line (some? @st/tty))] (println l))
+     (flush))))
 
 (defn eval-line
   "Runs one line: Clojure lines are read and evaluated, others parsed and
@@ -43,7 +42,8 @@
   (case (parse/classify line)
     :blank @st/last-exit
     :clj (let [forms (binding [*read-eval* false]
-                       (let [r (java.io.PushbackReader. (java.io.StringReader. line))]
+                       ;; Line numbers on the forms, so an error can point at its place.
+                       (let [r (clojure.lang.LineNumberingPushbackReader. (java.io.StringReader. line))]
                          (loop [acc []]
                            (let [f (read {:eof ::eof} r)]
                              (if (= ::eof f) acc (recur (conj acc f)))))))]

@@ -302,7 +302,7 @@
                   (and (instance? clojure.lang.ExceptionInfo res) (contains? (ex-data res) :cljsh/exit))
                   (do (hangup-jobs!) (:cljsh/exit (ex-data res)))
                   (instance? Throwable res)
-                  (do (print-error res)
+                  (do (print-error res line)
                       (reset! st/last-exit (or (:exit (ex-data res)) (when (instance? InterruptedException res) 130) 1))
                       (recur))
                   :else (recur))))))))))

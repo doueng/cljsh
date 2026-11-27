@@ -16,7 +16,8 @@
          "parse" 'cljsh.parsers/parse "env" 'cljsh.builtins/env-table
          "sys" 'cljsh.builtins/sys "du" 'cljsh.builtins/du "http" 'cljsh.builtins/http
          "git-status" 'cljsh.builtins/git-status "jj-status" 'cljsh.builtins/jj-status
-         "jj-log" 'cljsh.builtins/jj-log "services" 'cljsh.builtins/services}))
+         "jj-log" 'cljsh.builtins/jj-log "services" 'cljsh.builtins/services
+         "describe" 'cljsh.help/describe "help" 'cljsh.help/help}))
 (defonce tty (atom nil))          ; terminal fd when interactive, else nil
 (defonce shell-pgid (atom nil))
 (defonce interrupt-hook (atom nil)) ; fn called on Ctrl+C while evaluating
