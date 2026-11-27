@@ -41,7 +41,7 @@
     (fs/delete-tree d)))
 
 (deftest parsers
-  (is (= [{:filesystem "/dev/x" :1k-blocks 100 :used 40 :available 60 :use% "40%" :mounted-on "/"}]
+  (is (= [{:filesystem "/dev/x" :size 102400 :used 40960 :avail 61440 :use% 40 :mount "/"}]
          (parsers/parse :df "Filesystem 1K-blocks Used Available Use% Mounted on\n/dev/x 100 40 60 40% /")))
   (is (= {:name "x" :count 3} (parsers/parse :kv "name: x\ncount = 3")))
   (is (= [{:path "b" :staged :renamed :worktree nil :from "a"}] (parsers/parse :git-status "R  a -> b")))

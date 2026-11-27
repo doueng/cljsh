@@ -13,7 +13,12 @@
     "'sym" :clj
     "" :blank
     "   " :blank
-    "ls -la" :shell))
+    "ls -la" :shell
+    "(range 3) | wc -l" :shell
+    "(ls) > files.txt" :shell
+    "(+ 1 2) (+ 3 4)" :clj
+    "(+ 1 2) ; note" :clj
+    "(str \"|\")" :clj))
 
 (defn- words [line] (for [i (:items (p/parse line)) st (get-in i [:pipeline :stages])] (:words st)))
 

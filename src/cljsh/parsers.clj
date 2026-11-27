@@ -25,6 +25,19 @@
      (for [r rows]
        (zipmap ks (map num-or-str (str/split (str/trim r) #"\s+" n)))))))
 
+(defn df
+  "Output of df or df -k: the same keys as the df built-in, sizes in bytes."
+  [in]
+  (let [[hdr :as ls] (remove str/blank? (lines-of in))
+        unit (if-let [[_ n] (re-find #"(?i)(\d+)K-blocks" (str hdr))] (* 1024 (parse-long n)) 1)
+        rows (columns ls {:rename {"Mounted on" "Mounted-on"}})
+        size-key (first (filter #(re-find #"blocks|size" (name %)) (keys (first rows))))]
+    (for [r rows]
+      (let [b #(when (number? %) (* unit %))]
+        {:filesystem (:filesystem r) :size (b (get r size-key)) :used (b (:used r))
+         :avail (b (or (:available r) (:avail r))) :use% (some-> (:use% r) str (str/replace "%" "") parse-long)
+         :mount (:mounted-on r)}))))
+
 (defn kv
   "Lines of key: value or key=value into one map."
   [in]
@@ -78,7 +91,7 @@
 
 (def parsers
   {:columns columns
-   :df #(columns % {:rename {"Mounted on" "Mounted-on"}})
+   :df df
    :ps columns
    :free #(columns (cons (str "kind " (first (lines-of %))) (rest (lines-of %))))
    :kv kv

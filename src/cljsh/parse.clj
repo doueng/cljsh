@@ -14,13 +14,21 @@
 
 (def clj-starts #{\( \[ \{ \# \: \' \` \@ \\})
 
+(declare scan-form)
+
 (defn classify
   "Returns :clj when line is Clojure (first non-blank char is one of
-  ( [ { # : ' ` @ or backslash), :blank when empty, else :shell."
+  ( [ { # : ' ` @ or backslash), :blank when empty, else :shell. One mix:
+  a leading form followed by a pipe, redirection, && or || is a command
+  line whose first stage is that form, as in (ls) | wc -l."
   [line]
   (let [t (clojure.string/triml (or line ""))]
     (cond (= "" t) :blank
-          (clj-starts (first t)) :clj
+          (clj-starts (first t))
+          (let [e (when (or (#{\( \[ \{} (first t)) (and (= \# (first t)) (#{\( \{} (second t))))
+                    (scan-form t 0))
+                rest (when e (clojure.string/triml (subs t e)))]
+            (if (and rest (re-find #"^(\||>|&&|<)" rest)) :shell :clj))
           :else :shell)))
 
 ;; ---------------------------------------------------------------- scanning
