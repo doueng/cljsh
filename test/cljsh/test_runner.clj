@@ -1,7 +1,7 @@
 (ns cljsh.test-runner
   (:require [clojure.test :as t]))
 
-(def test-nses '[cljsh.parse-test cljsh.exec-test cljsh.builtins-test cljsh.parse-property-test cljsh.prompt-test cljsh.resume-test cljsh.history-test cljsh.parinfer-test cljsh.stream-test cljsh.complete-test cljsh.std-test cljsh.help-test cljsh.errors-test cljsh.keys-test cljsh.edit-test cljsh.edit-property-test cljsh.pipeline-property-test])
+(def test-nses '[cljsh.parse-test cljsh.exec-test cljsh.builtins-test cljsh.parse-property-test cljsh.prompt-test cljsh.table-test cljsh.resume-test cljsh.history-test cljsh.parinfer-test cljsh.stream-test cljsh.complete-test cljsh.std-test cljsh.help-test cljsh.errors-test cljsh.keys-test cljsh.edit-test cljsh.edit-property-test cljsh.pipeline-property-test])
 
 (defn -main [& args]
   (let [nses (if (seq args) (map symbol args) test-nses)]

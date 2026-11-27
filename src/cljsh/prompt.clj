@@ -3,7 +3,8 @@
   soon as bb has started, before JLine and the editor load, and the editor
   erases and redraws it when it is ready (docs/design.html step 12)."
   (:require [clojure.string :as str]
-            [cljsh.state :as st]))
+            [cljsh.state :as st]
+            [cljsh.width :as width]))
 
 (defn- git-root [dir]
   (loop [f (java.io.File. ^String dir)]
@@ -48,15 +49,10 @@
 (defn- strip-ansi [s] (str/replace s #"\u001b\[[0-9;?]*[ -/]*[@-~]" ""))
 
 (defn- cols
-  "Terminal columns of s: wide characters (emoji, CJK) take two."
+  "Terminal columns of s: wide characters (emoji, CJK) take two, combining
+  marks none."
   [s]
-  (reduce (fn [n cp]
-            (+ n (cond (< cp 32) 0
-                       (or (<= 0x1100 cp 0x115F) (<= 0x2E80 cp 0xA4CF) (<= 0xAC00 cp 0xD7A3)
-                           (<= 0xF900 cp 0xFAFF) (<= 0xFE30 cp 0xFE4F) (<= 0xFF00 cp 0xFF60)
-                           (<= 0xFFE0 cp 0xFFE6) (<= 0x1F300 cp 0x1FAFF) (<= 0x20000 cp 0x3FFFD)) 2
-                       :else 1)))
-          0 (.toArray (.codePoints ^String (strip-ansi s)))))
+  (width/display-width (strip-ansi s)))
 
 (defn erase-code
   "The escape codes that move from the end of printed prompt p back to its

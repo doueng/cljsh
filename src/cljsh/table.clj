@@ -3,7 +3,8 @@
   key/value table, a seq of other things a numbered list, anything else is
   pprinted. Only max-rows items are realized, so endless seqs are safe."
   (:require [clojure.pprint :as pp]
-            [clojure.string :as str])
+            [clojure.string :as str]
+            [cljsh.width :refer [display-width cut]])
   (:import [java.time Instant ZoneId LocalDateTime]
            [java.time.format DateTimeFormatter]))
 
@@ -32,8 +33,9 @@
 (defn- right? [k v] (number? v))
 
 (defn- pad [s w right]
-  (let [n (count s)]
-    (cond (> n w) (if (> w 1) (str (subs s 0 (dec w)) "…") (subs s 0 w))
+  (let [n (display-width s)]
+    (cond (> n w) (let [c (if (> w 1) (str (cut s (dec w)) "…") (cut s w))]
+                    (str c (apply str (repeat (- w (display-width c)) \space))))
           right (str (apply str (repeat (- w n) \space)) s)
           :else (str s (apply str (repeat (- w n) \space))))))
 
@@ -70,8 +72,8 @@
         rights (mapv (fn [k] (boolean (some #(right? k (get % k)) rows))) cols)
         rights (if index (into [true] rights) rights)
         heads (mapv name (if index (into [:#] cols) cols))
-        widths (mapv (fn [i] (reduce max (count (heads i))
-                                     (map #(count ((if index (into ["999"] (cells %)) (cells %)) i)) rows)))
+        widths (mapv (fn [i] (reduce max (display-width (heads i))
+                                     (map #(display-width ((if index (into ["999"] (cells %)) (cells %)) i)) rows)))
                      (range (count heads)))
         widths (fit-widths widths (or width 120))
         line (fn [cs] (str/trimr (str/join "  " (map-indexed (fn [i c] (pad c (widths i) (rights i))) cs))))]
@@ -95,7 +97,7 @@
         cells (if index (vec (map-indexed (fn [i c] (into [(str i)] c)) cells)) cells)
         rights (if index (into [true] rights) rights)
         heads (mapv #(if (keyword? %) (name %) (str %)) cols*)
-        widths (mapv (fn [i] (reduce max (count (heads i)) (map #(count (% i)) cells))) (range (count cols*)))
+        widths (mapv (fn [i] (reduce max (display-width (heads i)) (map #(display-width (% i)) cells))) (range (count cols*)))
         widths (fit-widths widths (or width 120))
         line (fn [cs] (str/join "  " (map-indexed (fn [i c] (pad c (widths i) (rights i))) cs)))]
     (concat [(style color "1;32" (str/trimr (line heads)))
