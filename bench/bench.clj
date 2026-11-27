@@ -86,7 +86,7 @@
                         nu (assoc :nu (str nu " -c 'du " tree " | get apparent'")))
                       :runs (if quick? 3 7))
         gst (hyperfine (cond-> {:cljsh (str cljsh " -c 'cd " root "; git-status | (count)'")
-                                :fish (str "fish -c 'cd " root "; git status --porcelain | count'")}
+                                :fish (str "fish -c 'cd " root "; git status --porcelain | count; true'")}
                          nu (assoc :nu (str nu " -c 'cd " root "; git status --porcelain | lines | length'"))))
         ;; Interleaved, so cljsh and fish see the same load.
         [pc pf rc] (let [xs (vec (for [_ (range (if quick? 7 15))]
