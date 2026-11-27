@@ -60,6 +60,31 @@
         rank (zipmap column-order (range))]
     (sort-by #(get rank % (+ 1000 (.indexOf ^java.util.List seen %))) seen)))
 
+(defn row-format
+  "The header lines and a fn [i row] -> line for a table whose columns and
+  widths come from rows, a sample; later rows are cut to those widths and
+  keys they add are not shown. For a table that streams in."
+  [rows {:keys [width color index]}]
+  (let [cols (vec (columns rows))
+        cells (fn [r] (mapv #(cell % (get r %)) cols))
+        rights (mapv (fn [k] (boolean (some #(right? k (get % k)) rows))) cols)
+        rights (if index (into [true] rights) rights)
+        heads (mapv name (if index (into [:#] cols) cols))
+        widths (mapv (fn [i] (reduce max (count (heads i))
+                                     (map #(count ((if index (into ["999"] (cells %)) (cells %)) i)) rows)))
+                     (range (count heads)))
+        widths (fit-widths widths (or width 120))
+        line (fn [cs] (str/trimr (str/join "  " (map-indexed (fn [i c] (pad c (widths i) (rights i))) cs))))]
+    {:header [(style color "1;32" (line heads))
+              (style color "2" (str/join "  " (map #(apply str (repeat % \─)) widths)))]
+     :row (fn [i r] (line (if index (into [(str i)] (cells r)) (cells r))))}))
+
+(defn item-line
+  "One item of a streamed seq that is not a map: strings as they are, others
+  numbered."
+  [i x color]
+  (if (string? x) x (str (style color "2" (pad (str i) 3 true)) "  " (cell nil x))))
+
 (defn table-rows
   "Lines of a table of maps (already realized, at most max-rows)."
   [rows {:keys [width color index kv]}]

@@ -46,6 +46,11 @@ echo '== multi-line Clojure'
 python3 -I bench/pty.py script '\u00a0  ' test/session/multiline.json -- bb -cp src -m cljsh.main >/dev/null
 echo 'multi-line ok'
 
+echo '== streaming'
+# A slow endless stream prints as it comes, and Ctrl+C ends it.
+python3 -I bench/pty.py script '\u00a0  ' test/session/stream.json -- bb -cp src -m cljsh.main >/dev/null
+echo 'streaming ok'
+
 # cljsh in a pane of a throwaway Rex server (builds Rex through Guix once).
 if [ -n "${REX:-}" ]; then
   echo '== Rex pane'

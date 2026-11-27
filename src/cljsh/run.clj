@@ -14,8 +14,13 @@
   "Prints v as a table or pprint, at most one screen of rows."
   [v ^Terminal t]
   (let [[w h] (if t (term-size t) [120 1000])
-        s ((requiring-resolve 'cljsh.table/render) v {:width w :max-rows (if t (max 20 (- h 4)) 1000) :color (boolean t)})]
-    (when s (println s) (flush))
+        opts {:width w :max-rows (if t (max 20 (- h 4)) 1000) :color (boolean t)}
+        out (fn [s] (println s) (flush))]
+    ;; A lazy seq may come slowly (a program's lines): cljsh.stream prints
+    ;; it as it comes. Anything else is drawn at once.
+    (if (and (seq? v) (instance? clojure.lang.IPending v))
+      ((requiring-resolve 'cljsh.stream/print-seq!) v opts out)
+      (some-> ((requiring-resolve 'cljsh.table/render) v opts) out))
     (let [u (the-ns 'user)]
       (intern u '*3 @(ns-resolve u '*2))
       (intern u '*2 @(ns-resolve u '*1))

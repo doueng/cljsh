@@ -1,0 +1,7 @@
+[{"send": "bash -c 'while true; do echo tick; sleep 0.1; done' | (map clojure.string/upper-case)\r"},
+ {"expect": "TICK\r\nTICK\r\nTICK", "timeout": 10},
+ {"send": "\u0003"},
+ {"sleep": 0.5},
+ {"send": "echo after-$status\r"},
+ {"expect": "after-", "timeout": 10},
+ {"sleep": 0.3}]

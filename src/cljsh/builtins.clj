@@ -138,7 +138,7 @@
                (lazy-seq
                 (mapcat (fn [n]
                           (let [f (File. dir ^String n)
-                                r (if (= rel ".") n (str rel "/" n))
+                                r (cond (= rel ".") n (str/ends-with? rel "/") (str rel n) :else (str rel "/" n))
                                 info (try (assoc (file-info (.toPath f) n) :path r) (catch Exception _ nil))]
                             (when info
                               (concat

@@ -1,32 +1,35 @@
 {:budgets
- ({:budget :prompt-ms, :value 20.66, :limit 30, :ok true}
-  {:budget :ready-ms, :value 27.93, :limit 30, :ok true}
-  {:budget :echo-ms, :value 2.95, :limit 5, :ok true}
-  {:budget :start-c-ms, :value 39.350542000000004, :limit 45, :ok true}
+ ({:budget :prompt-ms,
+   :value 23.95,
+   :limit 39.81219512195121,
+   :ok true}
+  {:budget :ready-ms, :value 37.84, :limit 39.81219512195121, :ok true}
+  {:budget :echo-ms, :value 3.15, :limit 5, :ok true}
+  {:budget :start-c-ms, :value 36.290467, :limit 45, :ok true}
   {:budget :ls-pipeline,
-   :value 211.99504700000003,
-   :limit 263.909574,
+   :value 210.091158,
+   :limit 262.839462,
    :ok true}
   {:budget :ps-take-5-reads, :value 5, :limit 6, :ok true}),
  :program-pipe
- {:cljsh 132.955345, :fish 131.177387, :nu 102.85370300000001},
+ {:cljsh 125.66822800000003,
+  :fish 120.38636000000001,
+  :nu 98.63902900000001},
  :date "2026-11-27",
- :ready {:cljsh 38.23, :fish 78.66},
+ :ready {:cljsh 48.79, :fish 65.36},
  :ps-pipeline
- {:cljsh 75.70365600000001, :fish 37.175262000000004, :nu 189.534842},
- :start-c
- {:cljsh 39.350542000000004, :fish 21.515435000000004, :nu 11.665549},
+ {:cljsh 76.019097, :fish 30.239743000000004, :nu 187.413225},
+ :start-c {:cljsh 36.290467, :fish 12.495229, :nu 12.039241},
  :lines-into-clojure
- {:cljsh 248.13678600000003, :fish 81.219937, :nu 75.79806900000001},
+ {:cljsh 251.113627, :fish 70.22515700000001, :nu 74.816959},
  :ps-take-5-reads 5,
- :prompt {:cljsh 20.66, :fish 78.66},
- :echo {:cljsh 2.95, :fish 0.59},
- :du
- {:cljsh 141.270598, :fish 78.94770100000001, :nu 56.422624000000006},
+ :prompt {:cljsh 23.95, :fish 65.36},
+ :echo {:cljsh 3.15, :fish 3.74},
+ :du {:cljsh 104.016644, :fish 71.061678, :nu 56.619248000000006},
  :nu "/gnu/store/a2npaf0229ds0ms8m4hz1bgii2fzg46q-profile",
- :ready-p25 {:cljsh 27.93, :fish 67.44},
+ :ready-p25 {:cljsh 37.84, :fish 54.41},
  :git-status
- {:cljsh 51.519994000000004, :fish 25.132679000000003, :nu 16.528055},
- :prompt-p25 {:cljsh 15.83, :fish 67.44},
+ {:cljsh 56.084012, :fish 17.451229, :nu 12.489854000000001},
+ :prompt-p25 {:cljsh 15.5, :fish 54.41},
  :ls-pipeline
- {:cljsh 211.99504700000003, :fish 208.161599, :nu 263.909574}}
+ {:cljsh 210.091158, :fish 201.76699100000002, :nu 262.839462}}

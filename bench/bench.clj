@@ -85,8 +85,14 @@
         gst (hyperfine (cond-> {:cljsh (str cljsh " -c 'cd " root "; git-status | (count)'")
                                 :fish (str "fish -c 'cd " root "; git status --porcelain | count'")}
                          nu (assoc :nu (str nu " -c 'cd " root "; git status --porcelain | lines | length'"))))
-        pc (prompt-ms "prompt" marker cl) pf (prompt-ms "prompt" marker ["fish"])
-        rc (prompt-ms "ready" marker cl)
+        ;; Interleaved, so cljsh and fish see the same load.
+        [pc pf rc] (let [xs (vec (for [_ (range (if quick? 7 15))]
+                                   [(:prompt_ms (pty "prompt" marker cl))
+                                    (:prompt_ms (pty "prompt" marker ["fish"]))
+                                    (:ready_ms (pty "ready" marker cl))]))
+                         q (fn [i] (let [s (vec (sort (map #(nth % i) xs)))]
+                                     {:median (s (quot (count s) 2)) :p25 (s (quot (count s) 4))}))]
+                     [(q 0) (q 1) (q 2)])
         prompt {:cljsh (:median pc) :fish (:median pf)}
         prompt-p25 {:cljsh (:p25 pc) :fish (:p25 pf)}
         ;; fish draws its prompt with its editor ready, so its ready is its prompt.
@@ -110,8 +116,9 @@
 
 (defn budgets [res]
   (let [b (edn/read-string (slurp (str root "/bench/budgets.edn")))
-        checks [[:prompt-ms (get-in res [:prompt :cljsh]) (:prompt-ms b)]
-                [:ready-ms (get-in res [:ready-p25 :cljsh]) (:ready-ms b)]
+        load (max 1.0 (/ (double (or (get-in res [:prompt-p25 :fish]) 0)) (:fish-prompt-p25-idle b)))
+        checks [[:prompt-ms (get-in res [:prompt :cljsh]) (* load (:prompt-ms b))]
+                [:ready-ms (get-in res [:ready-p25 :cljsh]) (* load (:ready-ms b))]
                 [:echo-ms (get-in res [:echo :cljsh]) (:echo-ms b)]
                 [:start-c-ms (get-in res [:start-c :cljsh]) (:start-c-ms b)]
                 [:ls-pipeline (get-in res [:ls-pipeline :cljsh]) (or (get-in res [:ls-pipeline :nu]) Double/MAX_VALUE)]
@@ -121,6 +128,9 @@
 (let [res (run)
       bs (budgets res)]
   (report res)
+  (println (format "load x%.2f (fish prompt p25 %.1f ms, %d when idle)"
+                   (max 1.0 (/ (double (get-in res [:prompt-p25 :fish])) (:fish-prompt-p25-idle (edn/read-string (slurp (str root "/bench/budgets.edn"))))))
+                   (double (get-in res [:prompt-p25 :fish])) (:fish-prompt-p25-idle (edn/read-string (slurp (str root "/bench/budgets.edn"))))))
   (spit (str root "/bench/results.edn") (with-out-str (clojure.pprint/pprint (assoc res :budgets bs))))
   (doseq [{:keys [budget value limit ok]} bs]
     (println (if ok "ok  " "FAIL") (name budget) (fmt value) "<=" (fmt limit)))

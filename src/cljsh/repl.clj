@@ -15,7 +15,11 @@
 
 ;; Only state is loaded before the first prompt; the rest loads on a
 ;; background thread while the prompt is up (see preload!).
-(defmacro ^:private lazy [sym] `(fn [& args#] (apply (requiring-resolve '~sym) args#)))
+;; A lazy fn waits for preload! first: two threads loading the same
+;; namespace at once can deadlock or see it half made (an Enter typed
+;; under the instant prompt did).
+(defonce ^:private preloaded (atom nil))
+(defmacro ^:private lazy [sym] `(fn [& args#] (some-> @preloaded deref) (apply (requiring-resolve '~sym) args#)))
 (def ^:private incomplete? (lazy cljsh.parse/incomplete?))
 (def ^:private take-tty! (lazy cljsh.exec/take-tty!))
 (def ^:private reap-jobs! (lazy cljsh.exec/reap-jobs!))
@@ -34,7 +38,7 @@
 (defn preload!
   "Loads everything the first line needs, off the main thread."
   []
-  (future (try (require 'cljsh.run 'cljsh.complete 'cljsh.table) (catch Throwable _ nil))))
+  (reset! preloaded (future (try (require 'cljsh.run 'cljsh.complete 'cljsh.table 'cljsh.parinfer) (catch Throwable _ nil)))))
 
 (def cursor-insert "\u001b[?25l")             ; no cursor in insert mode
 (def cursor-normal "\u001b[?25h\u001b[4 q")   ; underscore in normal mode
@@ -91,6 +95,7 @@
 (def completer
   (reify Completer
     (complete [_ reader line candidates]
+      (some-> @preloaded deref)
       ((requiring-resolve 'cljsh.complete/complete) reader line candidates))))
 
 (def highlighter
@@ -274,7 +279,7 @@
       (.handle t Terminal$Signal/INT (reify Terminal$SignalHandler (handle [_ _] (when-let [f @st/interrupt-hook] (f)))))
       (preload!)
       (loop []
-        (doseq [l (when (find-ns 'cljsh.exec) (reap-jobs!))] (binding [*out* *err*] (println l)))
+        (doseq [l (when (some-> @preloaded realized?) (reap-jobs!))] (binding [*out* *err*] (println l)))
         (reset! last-map LineReader/VIINS)
         (when-let [s (and @ran? (resume-report true))] (emit! t s))
         (emit! t cursor-insert)

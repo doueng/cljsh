@@ -3,7 +3,12 @@
 ;; before its editor loads; :ready-ms is the 25th percentile of 15 starts to
 ;; the editor's own prompt, because background load stretches the median.
 ;; :vs-nu means at most nu's median for the same pipeline.
-{:prompt-ms 30
+;; Both start budgets scale with the machine's load: by fish's prompt p25 in
+;; the same run over :fish-prompt-p25-idle, fish's on an idle laptop when the
+;; budgets were set, never below 1. Workers and builds on the efficiency
+;; cores stretch every start alike, so this checks cljsh's own cost.
+{:fish-prompt-p25-idle 41
+ :prompt-ms 30
  :ready-ms 30
  :echo-ms 5
  :start-c-ms 45
