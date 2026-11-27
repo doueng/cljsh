@@ -116,8 +116,12 @@
         (assoc d :fut f))
       :else
      (case action
-       "launchFg" (let [f (future (exec/run-line (parse/parse "sleep 300") {:mode :interactive :src "sleep 300"}))]
-                    (assoc d :fut f :pg (assoc pg j (fg-wait f))))
+      "launchFg" (let [f (future (exec/run-line (parse/parse "sleep 300") {:mode :interactive :src "sleep 300"}))
+                       g (fg-wait f)]
+                   ;; The child takes the terminal as it starts (posix_spawn), a
+                   ;; moment before the shell records its group: wait for both.
+                   (wait-until #(contains? @st/current-pgids g) 1000)
+                   (assoc d :fut f :pg (assoc pg j g)))
        "launchBg" (let [before (set (map :pgid (vals @st/jobs)))]
                     (binding [*err* (java.io.StringWriter.)]
                       (exec/run-line (parse/parse "sleep 300 &") {:mode :interactive :src "sleep 300 &"}))

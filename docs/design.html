@@ -275,7 +275,7 @@ cat log.txt | (filter #(re-find #"ERROR" %)) | wc -l</code></pre>
 <h2>14. What done means</h2>
 <p>The design and your asks promised a shell you could use all day: what Nushell does with data, the programs you already run, and the habits your fish has. Each row below is one promise, the test that proves it, and its state. cljsh is done when every row says done.</p>
 <!-- checklist -->
-<p>22 of 26 done.</p>
+<p>23 of 26 done.</p>
 <table>
 <tr><th>item</th><th>what it means</th><th>state</th></tr>
 <tr><td colspan=3><i>Nushell's feature set</i></td></tr>
@@ -306,7 +306,7 @@ cat log.txt | (filter #(re-find #"ERROR" %)) | wc -l</code></pre>
 <tr><td>Start and latency budgets under load</td><td>first prompt, editor ready, echo and -c within budgets scaled by load <span class=dim>(bench/bench.clj)</span></td><td>done</td></tr>
 <tr><td colspan=3><i>Finish</i></td></tr>
 <tr><td>Benchmarks</td><td>a final run against fish and nu, in docs and bench/results.edn <span class=dim>(bench/results.edn)</span></td><td><b>open</b></td></tr>
-<tr><td>A day in the life</td><td>a scripted session of common tasks passes in a pty <span class=dim>(test/day.json)</span></td><td><b>open</b></td></tr>
+<tr><td>A day in the life</td><td>a scripted session of 30 common tasks passes in a pty: big files, git, a log, JSON, ps, df, env, redirection, a defn, an alias, a typo, help, a job, folders, history, a pipeline into Clojure <span class=dim>(test/day_in_the_life.sh)</span></td><td>done</td></tr>
 <tr><td>Docs</td><td>design.html and explained.html describe what landed <span class=dim>(this page)</span></td><td><b>open</b></td></tr>
 </table>
 <!-- /checklist -->
