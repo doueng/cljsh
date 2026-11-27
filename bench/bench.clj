@@ -76,7 +76,9 @@
                           nu (assoc :nu (str nu " -c '^seq 1 3000000 | ^grep 7 | ^wc -l'"))))
         lines (hyperfine (cond-> {:cljsh (str cljsh " -c 'seq 1 1000000 | (count)'")
                                   :fish "fish -c 'seq 1 1000000 | count'"}
-                           nu (assoc :nu (str nu " -c '^seq 1 1000000 | lines | length'"))))
+                           nu (assoc :nu (str nu " -c '^seq 1 1000000 | lines | length'"))
+                           ;; The floor: bb alone counting the lines, the same GC.
+                           true (assoc :bb "sh -c 'seq 1 1000000 | bb -e \"(count (line-seq (java.io.BufferedReader. *in*)))\"'")))
         wh (hyperfine (cond-> {:cljsh (str cljsh " -c 'ls " store " | where :size gt 10kb | sort-desc :size | length'")}
                         nu (assoc :nu (str nu " -c 'ls " store " | where size > 10kb | sort-by size -r | length'")))
                       :runs (if quick? 3 7))
@@ -115,6 +117,7 @@
   (doseq [k [:prompt :prompt-p25 :ready :ready-p25 :echo :start-c :ls-pipeline :ps-pipeline :program-pipe :lines-into-clojure :du :git-status :where-pipeline]]
     (let [m (get res k)]
       (println (format "%-22s %10s %10s %10s" (name k) (fmt (:cljsh m)) (fmt (:fish m)) (fmt (get m :nu "-"))))))
+  (println "lines-into-clojure, bare bb" (fmt (get-in res [:lines-into-clojure :bb])))
   (println "ps-take-5-reads" (:ps-take-5-reads res)))
 
 (defn budgets [res]

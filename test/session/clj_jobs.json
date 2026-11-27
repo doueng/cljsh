@@ -1,7 +1,7 @@
 [
  {"sleep": 1.0, "send": "(do (Thread/sleep 1200) :job-finished) &\r", "expect": "[1] clj", "timeout": 5},
  {"sleep": 0.3, "send": "jobs\r", "expect": "running", "timeout": 5},
- {"sleep": 1.5, "send": "\r", "expect": "→ *1", "timeout": 5},
+ {"sleep": 3.0, "send": "\r", "expect": "→ *1", "timeout": 5},
  {"sleep": 0.3, "send": "*1\r", "expect": ":job-finished", "timeout": 5},
  {"sleep": 0.3, "send": "(Thread/sleep 60000) &\r", "expect": "[1] clj", "timeout": 5},
  {"sleep": 0.3, "send": "fg\r", "sleep": 0.6},

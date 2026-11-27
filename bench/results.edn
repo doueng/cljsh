@@ -1,42 +1,45 @@
 {:budgets
  ({:budget :prompt-ms,
-   :value 29.13,
-   :limit 51.900000000000006,
+   :value 24.71,
+   :limit 42.292682926829265,
    :ok true}
   {:budget :ready-ms,
-   :value 37.51,
-   :limit 51.900000000000006,
+   :value 37.14,
+   :limit 42.292682926829265,
    :ok true}
-  {:budget :echo-ms, :value 0.53, :limit 5, :ok true}
+  {:budget :echo-ms, :value 3.04, :limit 5, :ok true}
   {:budget :start-c-ms,
-   :value 34.773953000000006,
-   :limit 77.85000000000001,
+   :value 43.878640000000004,
+   :limit 63.4390243902439,
    :ok true}
   {:budget :ls-pipeline,
-   :value 242.58022400000002,
-   :limit 264.145997,
+   :value 204.80640200000002,
+   :limit 244.693911,
    :ok true}
   {:budget :ps-take-5-reads, :value 5, :limit 6, :ok true}),
- :program-pipe
- {:cljsh 140.967815, :fish 124.28470100000001, :nu 112.35729300000001},
+ :program-pipe {:cljsh 132.748937, :fish 137.027186, :nu 99.926788},
  :date "2026-11-27",
- :ready {:cljsh 54.15, :fish 97.54},
+ :ready {:cljsh 47.04, :fish 67.65},
  :ps-pipeline
- {:cljsh 92.09687000000001, :fish 53.617277, :nu 218.840944},
+ {:cljsh 96.194697, :fish 37.57009600000001, :nu 197.173966},
  :start-c
- {:cljsh 34.773953000000006,
-  :fish 33.932010000000005,
-  :nu 15.813755000000002},
+ {:cljsh 43.878640000000004,
+  :fish 22.081359000000003,
+  :nu 12.158054000000002},
  :lines-into-clojure
- {:cljsh 241.034246, :fish 104.457227, :nu 86.91337899999999},
+ {:cljsh 192.837172,
+  :fish 83.10157600000001,
+  :nu 75.945092,
+  :bb 113.6941},
  :ps-take-5-reads 5,
- :where-pipeline {:cljsh 233.930124, :nu 294.304734},
- :prompt {:cljsh 29.13, :fish 97.54},
- :echo {:cljsh 0.53, :fish 0.4},
- :du {:cljsh 126.956025, :fish 75.270048, :nu 57.748034000000004},
+ :where-pipeline {:cljsh 235.88903100000002, :nu 264.325888},
+ :prompt {:cljsh 24.71, :fish 67.65},
+ :echo {:cljsh 3.04, :fish 0.47},
+ :du {:cljsh 116.54866700000001, :fish 77.793262, :nu 58.258813},
  :nu "/gnu/store/a2npaf0229ds0ms8m4hz1bgii2fzg46q-profile",
- :ready-p25 {:cljsh 37.51, :fish 70.93},
- :git-status {:cljsh 64.457662, :fish 41.179918, :nu 18.303875},
- :prompt-p25 {:cljsh 19.93, :fish 70.93},
+ :ready-p25 {:cljsh 37.14, :fish 57.8},
+ :git-status
+ {:cljsh 57.782031, :fish 26.954970000000003, :nu 14.497048},
+ :prompt-p25 {:cljsh 15.66, :fish 57.8},
  :ls-pipeline
- {:cljsh 242.58022400000002, :fish 194.688801, :nu 264.145997}}
+ {:cljsh 204.80640200000002, :fish 200.556277, :nu 244.693911}}
