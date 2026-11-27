@@ -1,8 +1,10 @@
-;; Speed budgets ./check.sh enforces (docs/design.html step 12). Times in ms,
-;; medians, except :prompt-ms, which is the 25th percentile of 15 starts
-;; because background load stretches the median. :vs-nu means at most nu's
-;; median for the same pipeline.
+;; Speed budgets ./check.sh enforces (docs/design.html step 12). Times in ms.
+;; :prompt-ms is the median time to the first prompt, which cljsh paints
+;; before its editor loads; :ready-ms is the 25th percentile of 15 starts to
+;; the editor's own prompt, because background load stretches the median.
+;; :vs-nu means at most nu's median for the same pipeline.
 {:prompt-ms 30
+ :ready-ms 30
  :echo-ms 5
  :start-c-ms 45
  :ls-pipeline :vs-nu

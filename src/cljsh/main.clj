@@ -4,6 +4,9 @@
   (:require [babashka.ffi :as ffi]
             [cljsh.state :as st]))
 
+;; cljsh.prompt loads in interactive!, after the terminal build has started.
+(defn- pv [sym] @(ns-resolve 'cljsh.prompt sym))
+
 (defn- libc [sym args ret & xs] (apply (ffi/cfn sym args ret) xs))
 
 (def version "0.1.0")
@@ -24,6 +27,10 @@
     (when (.exists (java.io.File. ^String f))
       (try (binding [*ns* (the-ns 'user)] (load-file f))
            (catch Throwable e
+             ;; Below the instant prompt, which then stays: the editor draws
+             ;; a fresh one under the message.
+             (when-let [early (and (find-ns 'cljsh.prompt) (pv 'early))]
+               (when (some? @early) (reset! early nil) (println)))
              (binding [*out* *err*] (println (str "cljsh: error in " f ": " (ex-message e)))))))))
 
 (defn- run-lines
@@ -46,13 +53,36 @@
                         (recur more ""))
                     :else (recur more "")))))))))
 
+(defn- echo-off!
+  "Turns off the terminal's echo until the editor is ready, so keys typed
+  under the instant prompt are drawn once, by the editor. Returns a fn that
+  puts the terminal's modes back. JLine saves the modes it finds when it
+  starts and restores them on close, so main restores them again after."
+  []
+  (let [arena (ffi/global-arena)
+        saved (ffi/alloc arena 64)
+        quiet (ffi/alloc arena 64)]
+    (when (and (zero? (libc "tcgetattr" [:int :pointer] :int 0 saved))
+               (zero? (libc "tcgetattr" [:int :pointer] :int 0 quiet)))
+      ;; struct termios: c_lflag at byte 12; ECHO is 0x8.
+      (ffi/write quiet :int (bit-and-not (ffi/read quiet :int 12) 0x8) 12)
+      (libc "tcsetattr" [:int :int :pointer] :int 0 0 quiet)
+      (fn [] (libc "tcsetattr" [:int :int :pointer] :int 0 0 saved)))))
+
 (defn- interactive! []
   ;; JLine 4 probes the terminal on start. Its grapheme-cluster probe prints
   ;; test emoji and reads the cursor twice: 57 ms of a 72 ms start here.
   (System/setProperty "org.jline.terminal.graphemeCluster" "false")
   (System/setProperty "org.jline.terminal.probe.timeout" "50")
-  ;; The terminal's probes wait on round trips; load code meanwhile.
+  ;; Building the terminal takes 10 to 18 ms and is the longest step to the
+  ;; editor, so it starts first and the rest loads meanwhile. Whether it saw
+  ;; the echo on or off does not matter: the editor restores the modes main
+  ;; found before each line and after close.
   (let [term-f (future (-> (org.jline.terminal.TerminalBuilder/builder) (.system true) (.build)))
+        restore (echo-off!)
+        _ (require 'cljsh.prompt)
+        _ (reset! (pv 'restore-tty) restore)
+        _ ((pv 'print-early!))
         _ (setup-user-ns!)
         _ (require 'cljsh.repl)
         term @term-f]
@@ -65,7 +95,8 @@
     (libc "tcsetpgrp" [:int :int] :int 0 @st/shell-pgid)
     (load-config!)
     (try ((requiring-resolve 'cljsh.repl/repl) term)
-         (finally (.close ^org.jline.terminal.Terminal term)))))
+         (finally (.close ^org.jline.terminal.Terminal term)
+                  ((pv 'restore-tty!))))))
 
 (defn -main [& args]
   (when (seq args) (setup-user-ns!))

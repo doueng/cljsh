@@ -3,7 +3,8 @@
   highlighting, autosuggestions), the fish prompt and T223 cursor rules,
   then classify, evaluate or run, and print."
   (:require [clojure.string :as str]
-            [cljsh.state :as st])
+            [cljsh.state :as st]
+            [cljsh.prompt :as prompt])
   (:import [org.jline.reader LineReader LineReaderBuilder Parser ParsedLine EOFError Completer Highlighter Candidate
             Widget Reference UserInterruptException EndOfFileException LineReader$SuggestionType Parser$ParseContext]
            [org.jline.terminal Terminal TerminalBuilder Terminal$Signal Terminal$SignalHandler]
@@ -33,31 +34,7 @@
 
 ;; ------------------------------------------------------------ prompt
 
-(defn- git-root [dir]
-  (loop [f (java.io.File. ^String dir)]
-    (when f
-      (if (.exists (java.io.File. f ".git")) (str f) (recur (.getParentFile f))))))
-
-(defn prompt-cwd
-  "The folder as fish's set_prompt_cwd shows it: repo name plus path inside
-  a git work tree, else the path with ~ for home."
-  []
-  (let [cwd @st/cwd]
-    (if-let [root (git-root cwd)]
-      (str/lower-case (str (.getName (java.io.File. ^String root)) (subs cwd (count root))))
-      (let [h (st/home)] (if (str/starts-with? cwd h) (str "~" (subs cwd (count h))) cwd)))))
-
-(defn default-prompt
-  "Your fish prompt: 🐟, a no-break-space cell marker, the folder in bold
-  bright magenta, a second line with the marker; the exit code in red
-  when the last command failed."
-  []
-  (let [code @st/last-exit]
-    (str "🐟\u00a0\u001b[1;95m" (prompt-cwd) "\u001b[0m"
-         (when-not (zero? code) (str " \u001b[31m" code "\u001b[0m"))
-         "\n\u00a0  ")))
-
-(defn- prompt-str [] (or (when-let [f @st/prompt-fn] (try (f) (catch Throwable _ nil))) (default-prompt)))
+(def ^:private prompt-str cljsh.prompt/prompt-str)
 
 ;; ------------------------------------------------------------ parser
 
@@ -236,6 +213,7 @@
         (doseq [l (when (find-ns 'cljsh.exec) (reap-jobs!))] (binding [*out* *err*] (println l)))
         (reset! last-map LineReader/VIINS)
         (emit! t cursor-insert)
+        (when-let [e (prompt/take-early! (.getWidth t))] (emit! t e))
         (let [line (try (.readLine r ^String (prompt-str))
                         (catch UserInterruptException _ "")
                         (catch EndOfFileException _ nil))]

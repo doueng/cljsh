@@ -48,11 +48,13 @@
 (defn median [xs] (let [s (vec (sort xs))] (s (quot (count s) 2))))
 
 (defn prompt-ms
-  "Median and 25th percentile of the time to the first prompt. Other work on
-  the laptop (Workers, builds) lands on the efficiency cores and stretches the
-  median by 10 to 20 ms, so the budget is checked on p25."
-  [marker cmd]
-  (let [xs (vec (sort (for [_ (range (if quick? 7 15))] (:prompt_ms (pty "prompt" marker cmd)))))]
+  "Median and 25th percentile of the time to the first prompt (mode
+  \"prompt\": cljsh's instant prompt) or to the editor's own prompt (mode
+  \"ready\"). Other work on the laptop (Workers, builds) lands on the
+  efficiency cores and stretches the median by 10 to 20 ms."
+  [mode marker cmd]
+  (let [k (keyword (str mode "_ms"))
+        xs (vec (sort (for [_ (range (if quick? 7 15))] (k (pty mode marker cmd)))))]
     {:median (xs (quot (count xs) 2)) :p25 (xs (quot (count xs) 4))}))
 
 (def marker "\\u00a0  ")
@@ -75,28 +77,33 @@
         lines (hyperfine (cond-> {:cljsh (str cljsh " -c 'seq 1 1000000 | (count)'")
                                   :fish "fish -c 'seq 1 1000000 | count'"}
                            nu (assoc :nu (str nu " -c '^seq 1 1000000 | lines | length'"))))
-        pc (prompt-ms marker cl) pf (prompt-ms marker ["fish"])
+        pc (prompt-ms "prompt" marker cl) pf (prompt-ms "prompt" marker ["fish"])
+        rc (prompt-ms "ready" marker cl)
         prompt {:cljsh (:median pc) :fish (:median pf)}
         prompt-p25 {:cljsh (:p25 pc) :fish (:p25 pf)}
+        ;; fish draws its prompt with its editor ready, so its ready is its prompt.
+        ready {:cljsh (:median rc) :fish (:median pf)}
+        ready-p25 {:cljsh (:p25 rc) :fish (:p25 pf)}
         echo {:cljsh (:echo_ms_median (pty "echo" marker cl)) :fish (:echo_ms_median (pty "echo" marker ["fish"]))}
         reads (let [r (p/sh "bb" "-cp" (str root "/src") "-e" "(require 'cljsh.builtins) (doall (take 5 (cljsh.builtins/ps))) (print @cljsh.builtins/proc-reads)")]
                 (parse-long (str/trim (:out r))))]
     {:date (str (java.time.LocalDate/now)) :nu (some-> nu fs/parent fs/parent str)
      :start-c start :ls-pipeline ls :ps-pipeline ps :program-pipe pipe :lines-into-clojure lines
-     :prompt prompt :prompt-p25 prompt-p25 :echo echo :ps-take-5-reads reads}))
+     :prompt prompt :prompt-p25 prompt-p25 :ready ready :ready-p25 ready-p25 :echo echo :ps-take-5-reads reads}))
 
 (defn fmt [x] (if (number? x) (format "%.1f" (double x)) (str x)))
 
 (defn report [res]
   (println (format "%-22s %10s %10s %10s" "benchmark (median ms)" "cljsh" "fish" "nu"))
-  (doseq [k [:prompt :prompt-p25 :echo :start-c :ls-pipeline :ps-pipeline :program-pipe :lines-into-clojure]]
+  (doseq [k [:prompt :prompt-p25 :ready :ready-p25 :echo :start-c :ls-pipeline :ps-pipeline :program-pipe :lines-into-clojure]]
     (let [m (get res k)]
       (println (format "%-22s %10s %10s %10s" (name k) (fmt (:cljsh m)) (fmt (:fish m)) (fmt (get m :nu "-"))))))
   (println "ps-take-5-reads" (:ps-take-5-reads res)))
 
 (defn budgets [res]
   (let [b (edn/read-string (slurp (str root "/bench/budgets.edn")))
-        checks [[:prompt-ms (get-in res [:prompt-p25 :cljsh]) (:prompt-ms b)]
+        checks [[:prompt-ms (get-in res [:prompt :cljsh]) (:prompt-ms b)]
+                [:ready-ms (get-in res [:ready-p25 :cljsh]) (:ready-ms b)]
                 [:echo-ms (get-in res [:echo :cljsh]) (:echo-ms b)]
                 [:start-c-ms (get-in res [:start-c :cljsh]) (:start-c-ms b)]
                 [:ls-pipeline (get-in res [:ls-pipeline :cljsh]) (or (get-in res [:ls-pipeline :nu]) Double/MAX_VALUE)]

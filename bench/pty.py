@@ -3,6 +3,8 @@
 Ghostty does, and time what the person feels.
 
   pty.py prompt MARKER -- CMD...   ms from exec to the first prompt (MARKER seen)
+  pty.py ready MARKER -- CMD...    ms until the editor's own prompt, after cljsh's
+                                   instant prompt is erased (\r ESC[nA ESC[J)
   pty.py echo MARKER -- CMD...     ms from writing a key to seeing it echoed
   pty.py script MARKER FILE -- CMD...  run a scripted session (tests), print the screen bytes
 
@@ -91,7 +93,17 @@ def main():
     s = Session(cmd)
     try:
         t = s.wait_for(marker)
-        if mode == 'prompt':
+        if mode == 'ready':
+            end = time.monotonic() + 10.0
+            while True:
+                m = re.search(rb'\r(\x1b\[\d+A)?\x1b\[J', s.buf)
+                if m and marker in s.buf[m.end():]:
+                    t = time.monotonic(); break
+                if time.monotonic() > end:
+                    raise TimeoutError('no redraw; tail=' + repr(s.buf[-400:]))
+                s.pump(end - time.monotonic())
+            print(json.dumps({'ready_ms': round((t - s.t0) * 1000, 2)}))
+        elif mode == 'prompt':
             print(json.dumps({'prompt_ms': round((t - s.t0) * 1000, 2)}))
         elif mode == 'echo':
             time.sleep(0.5)  # let background loading finish
@@ -117,7 +129,10 @@ def main():
                     time.sleep(st['sleep'])
                 if 'expect' in st:
                     s.wait_for(st['expect'].encode('utf-8'), st.get('timeout', 10.0), st.get('from', 0) if 'from' in st else 0)
-            s.pump(0.2)
+            try:
+                s.pump(0.2)
+            except EOFError:
+                pass
             sys.stdout.buffer.write(s.buf)
     finally:
         s.close()

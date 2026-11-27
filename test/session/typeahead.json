@@ -1,0 +1,5 @@
+[{"send": "echo typed-ahead\r"},
+ {"expect": "typed-ahead\r\n", "timeout": 10},
+ {"sleep": 0.2},
+ {"send": "exit\r"},
+ {"expect": "TTY ", "timeout": 10}]

@@ -20,6 +20,16 @@ for want in $'\e[?25l' $'\e[?25h\e[4 q' $'\e[?25h\e[0 q'; do
 done
 echo 'session ok'
 
+echo '== instant prompt and type-ahead'
+# Keys typed under the instant prompt are drawn once, by the editor (the
+# kernel echo is off until then), and the terminal's echo is back on exit.
+out=$(python3 -I bench/pty.py script '\u00a0  ' test/session/typeahead.json -- \
+  bash -c 'bb -cp src -m cljsh.main; echo TTY $(stty -a | grep -oE "(^| )-?echo( |$)")')
+before=${out%%$'\e[J'*}
+if grep -qF 'typed-ahead' <<<"$before"; then echo 'type-ahead: echoed before the editor drew it'; exit 1; fi
+if ! grep -qF 'TTY echo' <<<"$out"; then echo 'type-ahead: terminal echo not restored on exit'; exit 1; fi
+echo 'type-ahead ok'
+
 # cljsh in a pane of a throwaway Rex server (builds Rex through Guix once).
 if [ -n "${REX:-}" ]; then
   echo '== Rex pane'
