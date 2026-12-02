@@ -25,7 +25,7 @@
 (defonce current-pgids (atom #{}))  ; process groups of the line being run
 (defonce current-threads (atom #{})) ; threads running Clojure for the line in the foreground
 (defonce prompt-fn (atom nil))      ; user prompt: (fn [] string)
-(defonce prompt-symbol (atom " ")) ; the default prompt's symbol, before the input
+(defonce prompt-symbol (atom "🐟")) ; the symbol that leads the default prompt
 (defonce dirs (atom {:back [] :fwd []})) ; folder history (cljsh.dirs)
 (defonce keymap (atom nil))         ; a future of cljsh.keymap/prepare, started by main
 

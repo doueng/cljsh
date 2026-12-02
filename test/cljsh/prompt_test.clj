@@ -14,15 +14,20 @@
            (is (not (re-find #"\u001b\[31m" (prompt/default-prompt)))))
          (finally (reset! st/last-exit before)))))
 
-(deftest prompt-symbol-goes-before-the-input
+(deftest prompt-symbol-takes-the-fish-place
   (let [before @st/prompt-symbol]
-    (try (reset! st/prompt-symbol " ")
-         ;; The default is the plain fish prompt: marker and two blanks.
+    (try (reset! st/prompt-symbol "🐟")
+         ;; The default is the plain fish prompt: 🐟, marker, and on the
+         ;; second line the marker and two blanks.
+         (is (re-find #"^🐟\u00a0" (prompt/default-prompt)))
          (is (re-find #"\n\u00a0  $" (prompt/default-prompt)))
          (api/set-prompt-symbol! "λ")
-         (is (re-find #"\n\u00a0λ $" (prompt/default-prompt)))
-         ;; One column, as the blank was, so the input starts where it did.
-         (is (= 3 (width/display-width (last (clojure.string/split (prompt/default-prompt) #"\n")))))
+         (let [p (prompt/default-prompt)]
+           (is (re-find #"^λ\u00a0\u001b\[1;95m" p))
+           (is (not (re-find #"🐟" p)))
+           ;; The input line is unchanged.
+           (is (re-find #"\n\u00a0  $" p))
+           (is (= 3 (width/display-width (last (clojure.string/split p #"\n"))))))
          (finally (reset! st/prompt-symbol before)))))
 
 (deftest erase-code-counts-rows

@@ -86,7 +86,7 @@
   (reset! st/prompt-fn f) nil)
 
 (defn set-prompt-symbol!
-  "Sets the symbol the default prompt shows before the input, such as
-  \"λ\", \">\" or \"$\"; a blank by default."
+  "Sets the symbol that leads the default prompt, before the folder, such
+  as \"λ\", \">\" or \"$\"; 🐟 by default."
   [s]
   (reset! st/prompt-symbol (str s)) nil)

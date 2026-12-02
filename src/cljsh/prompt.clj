@@ -21,11 +21,12 @@
       (let [h (st/home)] (if (str/starts-with? cwd h) (str "~" (subs cwd (count h))) cwd)))))
 
 (defn default-prompt
-  "Your fish prompt: 🐟, a no-break-space cell marker, the folder in bold
-  bright magenta, a second line with the marker, the prompt symbol (a blank
-  by default; set-prompt-symbol! sets it) and a space. No exit code: $? has it."
+  "Your fish prompt: the prompt symbol (🐟 by default; set-prompt-symbol!
+  sets it), a no-break-space cell marker, the folder in bold bright magenta,
+  and a second line with the marker and two blanks before the input. No exit
+  code: $? has it."
   []
-  (str "🐟\u00a0\u001b[1;95m" (prompt-cwd) "\u001b[0m" "\n\u00a0" @st/prompt-symbol " "))
+  (str @st/prompt-symbol "\u00a0\u001b[1;95m" (prompt-cwd) "\u001b[0m" "\n\u00a0  "))
 
 (defn prompt-str []
   (or (when-let [f @st/prompt-fn] (try (f) (catch Throwable _ nil))) (default-prompt)))
