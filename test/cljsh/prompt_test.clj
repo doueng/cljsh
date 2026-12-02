@@ -1,6 +1,16 @@
 (ns cljsh.prompt-test
   (:require [clojure.test :refer [deftest is]]
-            [cljsh.prompt :as prompt]))
+            [cljsh.prompt :as prompt]
+            [cljsh.state :as st]))
+
+(deftest default-prompt-hides-exit-code
+  (let [before @st/last-exit]
+    (try (reset! st/last-exit 0)
+         (let [ok (prompt/default-prompt)]
+           (reset! st/last-exit 3)
+           (is (= ok (prompt/default-prompt)))
+           (is (not (re-find #"\u001b\[31m" (prompt/default-prompt)))))
+         (finally (reset! st/last-exit before)))))
 
 (deftest erase-code-counts-rows
   ;; Two lines: back up one row.

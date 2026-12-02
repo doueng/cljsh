@@ -1,7 +1,7 @@
 (ns cljsh.repl
   "The interactive loop: cljsh's own line editor (cljsh.editor: vi keys with
   fish's emacs keys in insert mode from cljsh.keymap, cljsh.edit's actions,
-  history, completion, highlighting, autosuggestions), the fish prompt and
+  history, completion, autosuggestions), the fish prompt and
   T223 cursor rules, then classify, evaluate or run, and print."
   (:require [clojure.string :as str]
             [cljsh.editor :as editor]
@@ -126,12 +126,6 @@
         (assoc es :buf s :cur (count s) :yank nil :hist nil :tok nil :arg nil))
       (finally (.delete f)))))
 
-(defn- spans-now
-  "Colour spans once cljsh.complete has loaded; plain before, so no
-  keystroke waits for loading."
-  [buf]
-  (if-let [f (and (find-ns 'cljsh.complete) (resolve 'cljsh.complete/spans))] (f buf) []))
-
 (defn- history-now [] (when (some-> @preloaded realized?) (history-lines)))
 
 (defn- context
@@ -145,7 +139,6 @@
    :history history-lines
    :history-now history-now
    :complete complete
-   :spans spans-now
    :edit-state edit-state
    :tries tries
    :effect (fn [fx es] (case fx :edit-in-editor (edit-in-editor! es) es))})

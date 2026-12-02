@@ -22,13 +22,9 @@
 
 (defn default-prompt
   "Your fish prompt: 🐟, a no-break-space cell marker, the folder in bold
-  bright magenta, a second line with the marker; the exit code in red
-  when the last command failed."
+  bright magenta, a second line with the marker. No exit code: $? has it."
   []
-  (let [code @st/last-exit]
-    (str "🐟\u00a0\u001b[1;95m" (prompt-cwd) "\u001b[0m"
-         (when-not (zero? code) (str " \u001b[31m" code "\u001b[0m"))
-         "\n\u00a0  ")))
+  (str "🐟\u00a0\u001b[1;95m" (prompt-cwd) "\u001b[0m" "\n\u00a0  "))
 
 (defn prompt-str []
   (or (when-let [f @st/prompt-fn] (try (f) (catch Throwable _ nil))) (default-prompt)))

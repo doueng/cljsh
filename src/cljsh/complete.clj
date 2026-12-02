@@ -1,5 +1,5 @@
 (ns cljsh.complete
-  "Tab completion and syntax colours. Completion offers commands in
+  "Tab completion. It offers commands in
   command position, keywords of the last value after :, Clojure symbols
   inside forms, and paths everywhere else."
   (:require [clojure.string :as str]
@@ -216,71 +216,3 @@
     {:start start
      :candidates (vec (for [c (take 2000 (candidates line cursor word))]
                         (update c :complete #(if (nil? %) true %))))}))
-
-;; ------------------------------------------------------------ highlighting
-
-(def ^:private s-cmd "\u001b[32m")
-(def ^:private s-bad "\u001b[31m")
-(def ^:private s-str "\u001b[33m")
-(def ^:private s-kw "\u001b[36m")
-(def ^:private s-num "\u001b[35m")
-(def ^:private s-op "\u001b[1m")
-(def ^:private s-dim "\u001b[2m")
-(def ^:private s-var "\u001b[34m")
-
-(defn- clj-spans
-  "Style spans [start end style] for Clojure text s beginning at offset."
-  [^String s offset]
-  (let [n (count s)]
-    (loop [i 0 acc []]
-      (if (>= i n)
-        acc
-        (let [c (.charAt s i)]
-          (cond
-            (= c \") (let [e (loop [k (inc i)] (cond (>= k n) n (= \\ (.charAt s k)) (recur (+ k 2)) (= \" (.charAt s k)) (inc k) :else (recur (inc k))))
-                           e (min e n)]
-                       (recur e (conj acc [(+ offset i) (+ offset e) s-str])))
-            (= c \;) (recur n (conj acc [(+ offset i) (+ offset n) s-dim]))
-            (= c \:) (let [e (loop [k (inc i)] (if (and (< k n) (not (re-matches #"[\s()\[\]{}\",]" (str (.charAt s k))))) (recur (inc k)) k))]
-                       (recur e (conj acc [(+ offset i) (+ offset e) s-kw])))
-            (and (Character/isDigit c) (or (zero? i) (re-matches #"[\s(\[{]" (str (.charAt s (dec i))))))
-            (let [e (loop [k i] (if (and (< k n) (re-matches #"[0-9.xXa-fA-FNM/]" (str (.charAt s k)))) (recur (inc k)) k))]
-              (recur e (conj acc [(+ offset i) (+ offset e) s-num])))
-            (#{\( \) \[ \] \{ \}} c) (recur (inc i) (conj acc [(+ offset i) (+ offset i 1) s-dim]))
-            :else (recur (inc i) acc)))))))
-
-(defn- known-command? [w]
-  (or (contains? @st/commands w) (exec/shell-builtins w) (contains? @st/aliases w)
-      (str/starts-with? w "^")
-      (some? (exec/which w))
-      (let [v (try (ns-resolve (the-ns 'user) (symbol w)) (catch Exception _ nil))] (and v (fn? @v)))))
-
-(defn- shell-spans [^String line]
-  (let [toks (try (parse/tokenize line) (catch Exception _ nil))]
-    (loop [[t & ts] toks cmd-pos true acc []]
-      (if (nil? t)
-        acc
-        (if (:op t)
-          (recur ts (contains? #{:pipe :and :or :seq :bg} (:op t)) (conj acc [(:start t) (:end t) s-op]))
-          (let [w (:word t)
-                txt (subs line (:start t) (:end t))
-                clj (when (and (= 1 (count w)) (:clj (first w))) (clj-spans txt (:start t)))
-                assign? (and cmd-pos (re-matches #"[A-Za-z_][A-Za-z0-9_]*=.*" txt))
-                style (cond clj nil
-                            assign? s-var
-                            cmd-pos (if (known-command? txt) s-cmd s-bad)
-                            (re-find #"^['\"]" txt) s-str
-                            (str/starts-with? txt "$") s-var
-                            :else nil)]
-            (recur ts (and cmd-pos assign?)
-                   (cond-> (into acc clj) style (conj [(:start t) (:end t) style])))))))))
-
-(defn spans
-  "Colour spans [start end sgr] of line, an SGR escape string each."
-  [^String line]
-  (case (parse/classify line)
-    :clj (clj-spans line 0)
-    :shell (shell-spans line)
-    []))
-
-
