@@ -79,10 +79,10 @@ td.r,th.r{text-align:right;font-variant-numeric:lining-nums tabular-nums}
 <h1>cljsh: a shell that passes data, in Clojure</h1>
 <p class=subtitle>An interactive shell where commands hand each other maps, not lines of text, and the language between the pipes is Clojure. Thirteen short steps, from the pipes you already know to how it is built.</p>
 <p><b>Try it.</b> cljsh runs on <a href='https://github.com/babashka/babashka#installation'>babashka</a> (1.13.229 or newer) on Linux:</p>
-<pre><code>git clone https://github.com/engstrand/cljsh
+<pre><code>git clone https://github.com/doueng/cljsh
 cljsh/bin/cljsh
 cljsh/bin/cljsh -c 'ls | top 3 :size'</code></pre>
-<p>The source is at <a href='https://github.com/engstrand/cljsh'>github.com/engstrand/cljsh</a>, under the MIT licence. Every example below ran in a checkout of cljsh, and every command only looks.</p>
+<p>The source is at <a href='https://github.com/doueng/cljsh'>github.com/doueng/cljsh</a>, under the MIT licence. Every example below ran in a checkout of cljsh, and every command only looks.</p>
 <nav class=contents><ol><li><a href=#s1>A pipe carries text</a></li><li><a href=#s2>Pass data instead of text</a></li><li><a href=#s3>One rule tells Clojure from commands</a></li><li><a href=#s4>What a word means</a></li><li><a href=#s5>Tables are only how data prints</a></li><li><a href=#s6>Programs at the edges</a></li><li><a href=#s7>Files and formats are data too</a></li><li><a href=#s8>Everyday tasks in bash, Nushell and cljsh</a></li><li><a href=#s9>The interactive parts</a></li><li><a href=#s10>Your config is Clojure</a></li><li><a href=#s11>Install and run</a></li><li><a href=#s12>How it works</a></li><li><a href=#s13>What it is not (yet)</a></li></ol></nav>
 
 <section id=s1>
@@ -261,7 +261,7 @@ weekday  WEDNESDAY</code></pre>
 <p>cljsh is about 4,900 lines of Clojure in 32 files, run as source by <b>babashka</b> (<code>bb</code>), a fast-starting Clojure for scripts. There is nothing to build.</p>
 <ol><li>Install babashka 1.13.229 or newer, from <a href='https://github.com/babashka/babashka#installation'>its install page</a> or your package manager. cljsh needs Linux with glibc 2.35 or newer.<span class=sn></span><span class=sidenote>It calls libc directly for terminal modes, process groups and spawning, so other systems need porting work. Pull requests welcome.</span></li>
 <li>Clone the repository and put <code>bin/cljsh</code> on your PATH:
-<pre><code>git clone https://github.com/engstrand/cljsh
+<pre><code>git clone https://github.com/doueng/cljsh
 ln -s "$PWD/cljsh/bin/cljsh" ~/.local/bin/</code></pre></li>
 <li>Run <code>cljsh</code> in your terminal, and <code>help</code> at its prompt.</li></ol>
 <p>Optional extras: <code>zoxide</code> for <code>z</code>, <code>git</code> and <code>jj</code> for their data commands. To make it the shell your terminal opens, set the terminal's command to <code>cljsh</code>. Keep your login shell a POSIX one, since scripts and tools expect that.</p>
@@ -312,6 +312,6 @@ QUICK=1 ./check.sh</code></pre>
 ps | top 5 :mem
 open package.json | :dependencies | keys
 git log --oneline -20 | (map count) | (apply max)</code></pre>
-<p>Source, issues and the MIT licence: <a href='https://github.com/engstrand/cljsh'>github.com/engstrand/cljsh</a>.</p>
+<p>Source, issues and the MIT licence: <a href='https://github.com/doueng/cljsh'>github.com/doueng/cljsh</a>.</p>
 </section>
 </article></body></html>

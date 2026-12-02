@@ -13,7 +13,7 @@ Nushell with Clojure as the language.
 Needs Linux and [babashka](https://github.com/babashka/babashka#installation)
 1.13.229 or newer.
 
-    git clone https://github.com/engstrand/cljsh ~/src/cljsh
+    git clone https://github.com/doueng/cljsh ~/src/cljsh
     ln -s ~/src/cljsh/bin/cljsh ~/.local/bin/cljsh
     cljsh
 
@@ -34,7 +34,7 @@ A line starting with `(` is Clojure; anything else is a command, and a
 
 ## Learn more
 
-The guide, with examples and how it works: https://engstrand.github.io/cljsh/
+The guide, with examples and how it works: https://doueng.github.io/cljsh/
 
 Type `help` at the prompt. `./check.sh` runs the tests.
 
