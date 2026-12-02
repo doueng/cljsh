@@ -1,5 +1,5 @@
 ;; bb verify:quint typechecks, tests and simulates these models, then TLC
-;; checks every state of each, one rule per run (quint.checks, T220).
+;; checks every state of each, one rule per run (quint.checks).
 ;; :states is the number of distinct states TLC finds; update it when you
 ;; change a model's state space. The *All modules are the small bounds for
 ;; TLC; the others, larger, are simulated and replayed on the real code.

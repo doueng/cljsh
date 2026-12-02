@@ -17,7 +17,7 @@ out=$(python3 -I bench/pty.py script '\u00a0  ' test/session/jobctl.json -- bb -
 for want in '[1] stopped' 'status=130' 'interrupted'; do
   if ! grep -qF "$want" <<<"$out"; then echo "session: missing '$want'"; exit 1; fi
 done
-# T223 cursor rules: hidden in insert mode, underscore in normal mode (after
+# Cursor rules: hidden in insert mode, underscore in normal mode (after
 # Escape), the terminal's own cursor while a command runs.
 for want in $'\e[?25l' $'\e[?25h\e[4 q' $'\e[?25h\e[0 q'; do
   if ! grep -qF "$want" <<<"$out"; then echo "session: missing cursor code $(printf %q "$want")"; exit 1; fi
@@ -58,17 +58,24 @@ if ! grep -qF 'SHELL-ENDED' <<<"$out"; then echo 'keys: Ctrl+D did not end the s
 if tr -d '\r' <<<"$out" | grep -qx 'never-ran'; then echo 'keys: Ctrl+C ran the line'; exit 1; fi
 echo 'keys ok'
 
+# Local paths (local.edn, ignored by git; see local.example.edn).
+local() { bb -e "(print (or (get (try (read-string (slurp \"local.edn\")) (catch Exception _ nil)) $1) \"\"))"; }
+
 if command -v quint >/dev/null; then
   echo '== Quint models (verify/quint) and model-based tests'
-  # Typecheck, tests and a seeded simulation of every model; TLC too unless QUICK.
-  bb verify:quint ${QUICK:+--quick}
+  if [ -n "${QUINT_SRC:-$(local :quint-src)}" ]; then
+    # Typecheck, tests and a seeded simulation of every model; TLC too unless QUICK.
+    bb verify:quint ${QUICK:+--quick}
+  else
+    echo 'skipping bb verify:quint: no QUINT_SRC or :quint-src in local.edn'
+  fi
   # Quint traces replayed on the real editor, Enter, and job control (in a pty).
   bb -cp src:test -m cljsh.test-runner cljsh.editor-mbt-test cljsh.reader-mbt-test
   bash test/jobs_mbt.sh
 fi
 
 if [ -r "$HOME/.guix-home/setup-environment" ]; then
-  echo '== stripped environment (T219)'
+  echo '== stripped environment'
   # Started with almost no environment, as a Rex autostart does, cljsh loads
   # the Guix session's variables before the first line runs.
   python3 -I bench/pty.py script '\u00a0  ' test/session/stripped_env.json -- \
@@ -76,7 +83,7 @@ if [ -r "$HOME/.guix-home/setup-environment" ]; then
   echo 'stripped env ok'
 fi
 
-echo '== your fish habits'
+echo '== fish habits'
 # Ctrl+O and Tab at an empty prompt walk the folder history, .. climbs, !!
 # and !$ recall the last line and its last word, Tab elsewhere completes.
 out=$(python3 -I bench/pty.py script '\u00a0  ' test/session/fish_habits.json -- bb -cp src -m cljsh.main)

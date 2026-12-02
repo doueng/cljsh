@@ -130,7 +130,7 @@
       (is (= [0 []] (run "gg")) "gg changes folder, returns nothing")
       (is (= (str (fs/canonicalize home)) (str (fs/canonicalize @st/cwd))))
       (reset! st/cwd home)))
-  (when (fs/exists? "/sys/class/power_supply/macsmc-battery/capacity")
+  (when (seq (fs/glob "/sys/class/power_supply" "*/capacity"))
     (let [[exit [b]] (run "battery")]
       (is (= 0 exit))
       (is (int? b)))))

@@ -1,5 +1,5 @@
 (ns cljsh.edit-property-test
-  "Property tests for the editor and the key codec (T231 style: check judges
+  "Property tests for the editor and the key codec (test.check style: check judges
   one generated case, observe names what it exercised; the generators live in
   cljsh.gens.editor). Fixed seeds and a trial budget keep runs repeatable."
   (:require [clojure.test :refer [deftest is]]

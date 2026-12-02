@@ -1,5 +1,5 @@
 (ns cljsh.gens.cmdline
-  "Generators for command lines (T231 style: generators live apart from the
+  "Generators for command lines (test.check style: generators live apart from the
   properties in cljsh.parse-property-test, which judge them).
   gen-case yields {:items [{:stages [[word ...] ...] :then op} ...]} where a
   word is a vector of [kind text] parts; render prints it as source."

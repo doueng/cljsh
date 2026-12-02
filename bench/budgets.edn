@@ -1,12 +1,12 @@
-;; Speed budgets ./check.sh enforces (docs/design.html step 12). Times in ms.
+;; Speed budgets ./check.sh enforces. Times in ms.
 ;; :prompt-ms is the median time to the first prompt, which cljsh paints
 ;; before its editor loads; :ready-ms is the 25th percentile of 15 starts to
 ;; the editor's own prompt, because background load stretches the median.
 ;; :vs-nu means at most nu's median for the same pipeline.
 ;; Both start budgets scale with the machine's load: by fish's prompt p25 in
 ;; the same run over :fish-prompt-p25-idle, fish's on an idle laptop when the
-;; budgets were set, never below 1. Workers and builds on the efficiency
-;; cores stretch every start alike, so this checks cljsh's own cost.
+;; budgets were set, never below 1. Other work on the machine stretches
+;; every start alike, so this checks cljsh's own cost.
 {:fish-prompt-p25-idle 41
  :prompt-ms 30
  :ready-ms 30
@@ -14,6 +14,6 @@
  :start-c-ms 45
  :ls-pipeline :vs-nu
  :ps-take-5-reads 6
- ;; Budgets fastbb misses, accepted (T269): reported as gap, not failed,
+ ;; Budgets fastbb misses, accepted: reported as gap, not failed,
  ;; when cljsh runs on fastbb. bb still holds them.
  :fastbb-gaps {:ls-pipeline "ls stats 47000 files: bb's pmap uses several cores, fastbb's fibers one, and each interop call costs about 1 us"}}

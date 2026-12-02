@@ -1,5 +1,5 @@
 (ns cljsh.parse-property-test
-  "Properties of the pure parts (T231 style: check judges one generated case
+  "Properties of the pure parts (test.check style: check judges one generated case
   and observe names what it exercised; the generators live in
   cljsh.gens.cmdline). Fixed seeds and a trial budget keep runs repeatable."
   (:require [clojure.test :refer [deftest is]]

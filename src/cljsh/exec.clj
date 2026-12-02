@@ -27,7 +27,7 @@
   never a local, so nothing holds the head of a program's lines while the
   stage reads them: bb's interpreter keeps every local and argument alive
   until its fn returns, and a held head kept a million lines in memory and
-  cost 40% more time in GC (docs/design.html step 12)."
+  cost 40% more time in GC."
   [cell]
   (let [v @cell] (vreset! cell nil) v))
 

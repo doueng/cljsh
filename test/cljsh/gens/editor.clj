@@ -1,5 +1,5 @@
 (ns cljsh.gens.editor
-  "Generators for the line editor and keys (T231 style: generators live apart
+  "Generators for the line editor and keys (test.check style: generators live apart
   from the properties in cljsh.edit-property-test, which judge them).
   gen-session yields {:buf :cur :history :steps}, a starting line and a run of
   steps, each [:type text] (a key JLine inserts) or [:act action]. gen-chord

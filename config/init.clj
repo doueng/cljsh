@@ -1,8 +1,8 @@
-;; cljsh config (T247): plain Clojure, loaded into the user namespace at start.
+;; An example cljsh config: plain Clojure, loaded into the user namespace at start.
 ;; Functions from cljsh.api are referred: defalias, defcmd, set-prompt!, sh,
 ;; lines, run, getenv, setenv!, ls, ps, df, which, open, from, to, parse, http-get.
 
-;; Your fish aliases (desktop/configs/fish/conf.d/aliases.fish), each run by
+;; Aliases carried over from a fish config, each run by
 ;; cljsh's data commands so it returns data, as ls does: ls -l adds :user
 ;; :group, which and find are cljsh's too. ^ls, ^which, ^tree and
 ;; ^date are the programs.
@@ -45,7 +45,10 @@
 (defcmd "gg" (fn [& _] (run (str "cd " (clojure.string/trim (sh "git rev-parse --show-toplevel")))) nil))
 
 ;; battery: the charge as a number, so (battery) composes.
-(defcmd "battery" (fn [& _] (parse-long (clojure.string/trim (slurp "/sys/class/power_supply/macsmc-battery/capacity")))))
+(defcmd "battery" (fn [& _] (some->> (seq (.listFiles (java.io.File. "/sys/class/power_supply")))
+                                     (map #(java.io.File. % "capacity"))
+                                     (filter #(.canRead %))
+                                     first slurp clojure.string/trim parse-long)))
 
 ;; The prompt is fish's (🐟, cell markers, folder in bold magenta). To change it:
 ;; (set-prompt! (fn [] (str (cwd) " λ ")))

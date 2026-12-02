@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Drive a shell in a pseudo-terminal, answering terminal queries the way
-Ghostty does, and time what the person feels.
+Ghostty does, and time what the user feels.
 
   pty.py prompt MARKER -- CMD...   ms from exec to the first prompt (MARKER seen)
   pty.py ready MARKER -- CMD...    ms until the editor's own prompt, after cljsh's

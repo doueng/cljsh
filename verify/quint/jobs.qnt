@@ -60,7 +60,7 @@ module jobsModel {
     job' = job.set(j, Done), code' = code.set(j, c), late' = late.set(j, inTable.get(j) and drawn),
   }
 
-  // ---------------------------------------------------------------- the person
+  // ------------------------------------------------------------------ the user
 
   action launchFg(j: int): bool = all {
     atPrompt, job.get(j) == Unused,

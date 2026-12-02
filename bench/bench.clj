@@ -82,7 +82,8 @@
         wh (hyperfine (cond-> {:cljsh (str cljsh " -c 'ls " store " | where :size gt 10kb | sort-desc :size | length'")}
                         nu (assoc :nu (str nu " -c 'ls " store " | where size > 10kb | sort-by size -r | length'")))
                       :runs (if quick? 3 7))
-        tree "/home/engstrand/guix/desktop"
+        ;; The tree du walks: :bench-du-dir in local.edn, else this repo.
+        tree (or (:bench-du-dir (try (edn/read-string (slurp (str root "/local.edn"))) (catch Exception _ nil))) root)
         du (hyperfine (cond-> {:cljsh (str cljsh " -c 'du " tree " | (map :size) | (reduce +)'")
                                :fish (str "fish -c 'du -sb " tree "'")}
                         nu (assoc :nu (str nu " -c 'du " tree " | get apparent'")))

@@ -38,7 +38,7 @@
   Enter in an open form indents; Enter on a blank line closes the forms and runs.
   Tab after : offers the keys of the value flowing in. *1 *2 *3 *e as in a REPL.
   A | :key stage gets a field or a column: ls | :name. (form) & is a Clojure job.
-  .. and ... climb folders; prevd, nextd, z; !! and !$ as in your fish.
+  .. and ... climb folders; prevd, nextd, z; !! and !$ as in fish.
 
   help commands   every command and function, with its doc
   help keys       every key and what it does (~/.config/cljsh/keymap.edn)

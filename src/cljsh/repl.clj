@@ -2,7 +2,7 @@
   "The interactive loop: cljsh's own line editor (cljsh.editor: vi keys with
   fish's emacs keys in insert mode from cljsh.keymap, cljsh.edit's actions,
   history, completion, autosuggestions), the fish prompt and
-  T223 cursor rules, then classify, evaluate or run, and print."
+  cursor rules, then classify, evaluate or run, and print."
   (:require [clojure.string :as str]
             [cljsh.editor :as editor]
             [cljsh.prompt :as prompt]
@@ -32,7 +32,7 @@
   (reset! preloaded (future (try (require 'cljsh.run 'cljsh.complete 'cljsh.table 'cljsh.edit 'cljsh.vi
                                           'cljsh.history 'cljsh.guixenv)
                                  ;; Before the first line runs: the Guix session's
-                                 ;; variables when started from a stripped env (T219).
+                                 ;; variables when started from a stripped env.
                                  ((resolve 'cljsh.guixenv/load!) st/env)
                                  (catch Throwable _ nil)))))
 

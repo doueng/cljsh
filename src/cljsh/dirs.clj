@@ -2,7 +2,7 @@
   "The folder history, as fish keeps it: cd pushes the folder you leave onto
   the back list and clears the forward one; prevd (Ctrl+O at an empty prompt)
   and nextd (Tab there) walk them. Pure functions on {:cwd :back :fwd};
-  cljsh.exec applies them. Also .. and ... (your fish dotdot abbreviation)
+  cljsh.exec applies them. Also .. and ... (fish's dotdot abbreviation)
   and z, through zoxide."
   (:require [clojure.string :as str]))
 

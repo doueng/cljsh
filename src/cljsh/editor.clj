@@ -9,7 +9,7 @@
             [cljsh.screen :as screen]
             [cljsh.term :as term]))
 
-(def cursor-insert "\u001b[?25l")             ; no cursor in insert mode (T223)
+(def cursor-insert "\u001b[?25l")             ; no cursor in insert mode
 (def cursor-normal "\u001b[?25h\u001b[4 q")   ; underscore in normal mode
 (def cursor-command "\u001b[?25h\u001b[0 q")  ; a command gets the terminal's cursor
 

@@ -1,9 +1,9 @@
 (ns cljsh.resume
-  "Rex's Program Resume Protocol (OSC 7577, T234): a cljsh in a Rex pane
-  tells Rex to bring it back as cljsh, in its folder, after the Rex server or
-  the machine restarts; ~/.config/rex/init.lua trusts the command. The same
-  encoding as /home/engstrand/guix/desktop/lib/resume.clj. Like fish, cljsh
-  keeps the token in its environment, so a program it runs (Pi, nvim) can
+  "The Program Resume Protocol (OSC 7577) of the Rex terminal multiplexer: a
+  cljsh in a Rex pane tells Rex to bring it back as cljsh, in its folder,
+  after the Rex server or the machine restarts, when Rex's config trusts the
+  command. Without OSC7577_TOKEN in the environment this does nothing. Like
+  fish, cljsh keeps the token in its environment, so a program it runs (nvim) can
   report itself; cljsh reports again at the next prompt, after the program
   ends, so the pane comes back as cljsh."
   (:require [clojure.string :as str]

@@ -84,7 +84,7 @@
         _ (require 'cljsh.prompt)
         _ (reset! (pv 'restore-tty) restore)
         _ ((pv 'print-early!))
-        ;; In a Rex pane, report cljsh for program resume (T234) while the
+        ;; In a Rex pane, report cljsh for program resume while the
         ;; terminal is still ours alone to write to.
         _ (when (get @st/env "OSC7577_TOKEN")
             (when-let [s ((requiring-resolve 'cljsh.resume/report) true)] (print s) (flush)))

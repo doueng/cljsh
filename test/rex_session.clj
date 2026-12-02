@@ -1,6 +1,6 @@
 (ns rex-session
   "cljsh in a real Rex pane on a throwaway Rex server (rexmux's testserver,
-  never the person's server): prompt, a pipeline, Ctrl+Z, fg, Ctrl+C, the
+  never your own server): prompt, a pipeline, Ctrl+Z, fg, Ctrl+C, the
   exit code, and Alt+Space doing nothing. Run: bb test/rex_session.clj"
   (:require [babashka.classpath :as cp]
             [babashka.fs :as fs]
@@ -9,7 +9,12 @@
             [clojure.string :as str]))
 
 (def root (str (fs/parent (fs/parent (fs/absolutize *file*)))))
-(cp/add-classpath "/home/engstrand/guix/desktop/build/rexmux/test")
+
+;; rexmux's test helpers: REXMUX_TEST, else :rexmux-test in local.edn (see
+;; local.example.edn).
+(cp/add-classpath (or (System/getenv "REXMUX_TEST")
+                      (:rexmux-test (try (read-string (slurp (str root "/local.edn"))) (catch Exception _ nil)))
+                      (do (println "rex_session: set REXMUX_TEST or :rexmux-test in local.edn") (System/exit 1))))
 (require '[rexmux.testserver :as ts])
 
 (defn rexctl [srv & args]
@@ -49,7 +54,7 @@
         (Thread/sleep 300)
         (rexctl srv "send" block "echo code=$?") (rexctl srv "keys" block "enter")
         (check "ctrl+c exit code" (wait-for srv block "code=130"))
-        ;; Alt+Space is keyleader's prefix; in cljsh it must do nothing, so the
+        ;; Alt+Space is a common multiplexer prefix; in cljsh it must do nothing, so the
         ;; next x is typed in insert mode rather than deleting in normal mode.
         (rexctl srv "keys" block "alt+space")
         (rexctl srv "send" block "echo alt-ok") (rexctl srv "keys" block "enter")

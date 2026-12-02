@@ -1,8 +1,8 @@
 (ns cljsh.guixenv
   "A cljsh started from a stripped environment, such as a Rex pane whose
   server was autostarted, lacks the Guix session's variables: no
-  SSL_CERT_FILE, so git and jj fail certificate checks (T219). As your fish
-  config does, cljsh then loads what /etc/profile and Guix Home set, keeping
+  SSL_CERT_FILE, so git and jj fail certificate checks. As a fish config on
+  Guix commonly does, cljsh then loads what /etc/profile and Guix Home set, keeping
   what is already set."
   (:require [babashka.process :as p]
             [clojure.string :as str]))

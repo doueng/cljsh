@@ -7,10 +7,6 @@
 ;; for it (legacy, xterm and the kitty keyboard protocol, cljsh.keys).
 ;; A keyword is a cljsh action (help keys lists them); a string is a
 ;; widget by its JLine name, such as "clear-screen" or "complete-word".
-;;
-;; Inside the Rex window, bare Ctrl+h/j/k/l move focus unless keyleader's
-;; :terminal :keeps rule gives the key to cljsh (desktop/configs/keybindings/
-;; leader.edn in ~/guix), and Alt+Space is the Rex prefix.
 {:editing-mode :vi                       ; or :emacs
  :insert
  {"ctrl+a" :beginning-of-line  "home" :beginning-of-line

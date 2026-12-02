@@ -1,9 +1,11 @@
 {:paths ["src"]
  :tasks {test {:doc "Unit and property tests" :task (shell "bb -cp src:test -m cljsh.test-runner")}
          bench {:doc "Benchmarks against fish and nu" :task (shell "bb bench/bench.clj")}
-         verify:quint {:doc "The Quint models in verify/quint: typecheck, tests, a seeded simulation, then TLC over every state, one rule per run (checks.edn), with quint.checks from ~/guix (T220; QUINT_SRC overrides). Args: [MAIN...] [--quick | --mc]."
+         verify:quint {:doc "The Quint models in verify/quint: typecheck, tests, a seeded simulation, then TLC over every state, one rule per run (checks.edn), with quint.checks, found through QUINT_SRC or :quint-src in local.edn (see local.example.edn). Args: [MAIN...] [--quick | --mc]."
                        :requires ([babashka.classpath :as cp])
-                       :task (do (cp/add-classpath (or (System/getenv "QUINT_SRC") "/home/engstrand/guix/desktop/build/quint/src"))
+                       :task (do (cp/add-classpath (or (System/getenv "QUINT_SRC")
+                                                     (:quint-src (try (read-string (slurp "local.edn")) (catch Exception _ nil)))
+                                                     (do (println "verify:quint needs quint.checks: set QUINT_SRC or :quint-src in local.edn") (System/exit 1))))
                                  (require 'quint.checks)
                                  (apply (resolve 'quint.checks/-main) "verify/quint" *command-line-args*))}
          test:mbt {:doc "Model-based tests: Quint traces of the editor, Enter and job control replayed on the real code (job control in a pty)."

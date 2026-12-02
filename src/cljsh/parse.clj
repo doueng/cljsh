@@ -1,5 +1,5 @@
 (ns cljsh.parse
-  "Pure parsing of what the person types. classify picks Clojure or a
+  "Pure parsing of what the user types. classify picks Clojure or a
   command line by the first character; parse turns a command line into
   data (see shape below); incomplete? says whether Enter should continue
   the line instead of running it.

@@ -6,7 +6,7 @@
 (def tok "abcdefghijklmnopqrstuvwxyz012345")
 
 (deftest sequence-matches-the-shared-encoder
-  ;; The same bytes as desktop/lib/resume.clj in ~/guix for this report.
+  ;; The bytes Rex's reference encoder gives for this report.
   (is (= "\u001b]7577;pid=42:time=1700000000:argv=Y2xqc2g=:cwd=L2hvbWUveA==:mac=e3e815cc45e61d6420036b5dd70e5a87e89ff0a6ffc79366f3e87f05f2a38434\u001b\\"
          (resume/sequence-for {:pid 42 :time 1700000000 :argv ["cljsh"] :cwd "/home/x"} tok)))
   (is (nil? (resume/sequence-for {:pid 42 :time 1 :argv ["cljsh"] :cwd "/a\nb"} tok)))

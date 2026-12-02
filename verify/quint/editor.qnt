@@ -195,7 +195,7 @@ module editorModel {
     } else historyStep(up)
   }
 
-  // ! and $ as your fish's bind_bang and bind_dollar: where the token at
+  // ! and $ as fish's bind_bang and bind_dollar: where the token at
   // the cursor is a lone !, ! puts the previous line in its place (!!) and $
   // its last word (!$); anywhere else the key types itself.
   pure def notSpace(c: str): bool = not(isSpace(c))

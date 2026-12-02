@@ -1,7 +1,7 @@
 (ns cljsh.prompt
   "The prompt, and the instant prompt: main prints the default prompt as
   soon as bb has started, before the editor loads, and the editor
-  erases and redraws it when it is ready (docs/design.html step 12)."
+  erases and redraws it when it is ready."
   (:require [clojure.string :as str]
             [cljsh.state :as st]
             [cljsh.width :as width]))
@@ -33,8 +33,8 @@
   early (atom nil))
 
 (defn print-early!
-  "Prints the default prompt and hides the cursor (insert mode, T223), so
-  the person sees a prompt while the editor loads. Keys typed meanwhile wait
+  "Prints the default prompt and hides the cursor (insert mode), so
+  the user sees a prompt while the editor loads. Keys typed meanwhile wait
   in the terminal's input queue for the editor."
   []
   (let [p (default-prompt)]

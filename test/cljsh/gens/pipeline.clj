@@ -1,6 +1,6 @@
 (ns cljsh.gens.pipeline
   "Generators for two-stage pipelines across cljsh's value-to-bytes boundary
-  (T231 style; the properties are in cljsh.pipeline-property-test).
+  (test.check style; the properties are in cljsh.pipeline-property-test).
   gen-case yields {:producer [kind n] :consumer [kind k]}: producer :yes
   (endless program), :seq n (n lines from a program), :range (endless value),
   :range-n n (n values); consumer :head k (a program that stops after k
