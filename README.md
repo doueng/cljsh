@@ -20,7 +20,7 @@ babashka.ffi for the terminal, processes and job control. Design: docs/design.ht
 - A command word runs, in order: `^name` the program; a shell built-in (cd,
   exit, jobs, fg, bg, export, unset, pwd, source, alias, history, nrepl); a data
   command (ls, ps, df, du, find, open, http, http-get, from, to, parse, env,
-  sys, git-status, jj-status, jj-log, services, and your defcmds); a program on PATH; a Clojure function in the user namespace
+  sys, git-status, jj-status, jj-log, services, which, and your defcmds); a program on PATH; a Clojure function in the user namespace
   (`| reverse`, `| take 5`). When values flow in, cljsh's table functions and
   yours come before a program of the same name: `ps | top 5 :mem` and
   `ls | sum :size` are cljsh's, `top` alone is the program.

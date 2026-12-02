@@ -19,6 +19,7 @@
 (lazy-fn jj-status cljsh.builtins/jj-status "The working-copy change's paths as {:path :status}; its ids are the metadata.")
 (lazy-fn jj-log cljsh.builtins/jj-log "Revisions as maps; args go to jj log: (jj-log \"-r\" \"trunk()..@\").")
 (lazy-fn services cljsh.builtins/services "Your Shepherd services as {:service :state}.")
+(lazy-fn which cljsh.builtins/which "What names run, as {:name :kind :path}; -a lists every match: (which \"-a\" \"ls\").")
 (lazy-fn from cljsh.value/from "(from :json text) parses :json :jsonl :edn :csv :tsv :toml :lines.")
 (lazy-fn to cljsh.value/to "(to :csv rows) prints :json :jsonl :edn :csv :tsv.")
 (lazy-fn parse cljsh.parsers/parse "(parse :df text) parses a program's output: :columns :df :ps :free :kv :ls-l :git-status :jj-diff :herd :pairs :passwd :mount :env.")

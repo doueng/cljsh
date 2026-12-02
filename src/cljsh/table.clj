@@ -55,7 +55,7 @@
 (def column-order
   "Columns that built-ins share come first, in this order; others follow
   in the order they first appear."
-  [:# :key :job :pid :ppid :name :path :filesystem :type :state :user :size :mem :used :avail :use% :cpu-s :threads :modified :mode :mount :target :command :value])
+  [:# :key :job :pid :ppid :name :kind :path :filesystem :type :state :user :group :size :mem :used :avail :use% :cpu-s :threads :modified :mode :mount :target :command :value])
 
 (defn columns [rows]
   (let [seen (into [] (comp (mapcat keys) (distinct)) rows)

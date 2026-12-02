@@ -19,21 +19,28 @@
 (defn- flags+args [args] (let [{f true a false} (group-by #(and (str/starts-with? % "-") (> (count %) 1)) args)] [(set (mapcat #(rest %) f)) a]))
 
 (defn file-info
-  "A map describing one file: :name :type :size :modified :mode, plus :target for a link."
-  [^Path p name]
-  (let [a ^PosixFileAttributes (Files/readAttributes p PosixFileAttributes ^"[Ljava.nio.file.LinkOption;" nofollow)
-        type (cond (.isSymbolicLink a) :link (.isDirectory a) :dir (.isRegularFile a) :file :else :other)]
-    (cond-> {:name name :type type :size (.size a)
-             :modified (.toInstant (.lastModifiedTime a))
-             :mode (PosixFilePermissions/toString (.permissions a))}
-      (= type :link) (assoc :target (str (Files/readSymbolicLink p))))))
+  "A map describing one file: :name :type :size :modified :mode, plus :target
+  for a link. With long?, also ls -l's :user :group (bb's file system has
+  no unix view, so no :links)."
+  ([^Path p name] (file-info p name false))
+  ([^Path p name long?]
+   (let [a ^PosixFileAttributes (Files/readAttributes p PosixFileAttributes ^"[Ljava.nio.file.LinkOption;" nofollow)
+         type (cond (.isSymbolicLink a) :link (.isDirectory a) :dir (.isRegularFile a) :file :else :other)]
+     (cond-> {:name name :type type :size (.size a)
+              :modified (.toInstant (.lastModifiedTime a))
+              :mode (PosixFilePermissions/toString (.permissions a))}
+       long? (assoc :user (.getName (.owner a)) :group (.getName (.group a)))
+       (= type :link) (assoc :target (str (Files/readSymbolicLink p)))))))
 
 (defn ls
   "Lists directories (default the working directory) as a lazy seq of maps,
-  sorted by name. -a includes hidden files. A file argument lists itself."
+  sorted by name. -a includes hidden files; -l adds :user :group. A
+  file argument lists itself. -h is accepted and changes nothing: sizes are
+  numbers, which the table shows human-readable."
   [& args]
   (let [[flags paths] (flags+args args)
         all? (flags \a)
+        long? (boolean (flags \l))
         paths (or (seq paths) ["."])]
     (mapcat (fn [p]
               (let [abs (st/resolve-path p)
@@ -44,12 +51,12 @@
                         prefix (when (next paths) (str p "/"))]
                     ;; Large folders stat in parallel chunks: pmap keeps the seq lazy,
                     ;; reading only a few chunks ahead of what is used.
-                    (let [info (fn [n] (try (file-info (.toPath (File. f ^String n)) (str prefix n))
+                    (let [info (fn [n] (try (file-info (.toPath (File. f ^String n)) (str prefix n) long?)
                                             (catch java.nio.file.NoSuchFileException _ nil)))]
                       (if (< (count names) 2048)
                         (keep info names)
                         (mapcat identity (pmap #(doall (keep info %)) (partition-all 1024 names))))))
-                  (or (.exists f) (Files/isSymbolicLink (.toPath f))) [(file-info (.toPath f) p)]
+                  (or (.exists f) (Files/isSymbolicLink (.toPath f))) [(file-info (.toPath f) p long?)]
                   :else (throw (ex-info (str "ls: no such file or directory: " p) {:path p})))))
             paths)))
 
@@ -122,8 +129,10 @@
 
 (defn find-files
   "Walks directories (default .) lazily, depth first, returning file maps
-  with :path. Flags: -name GLOB, -type f|d|l, -maxdepth N. Hidden folders
-  are walked too. Use ^find for GNU find."
+  with :path. Flags: -name GLOB, -type f|d|l, -maxdepth N, and -exclude GLOB
+  (repeatable), which skips entries whose name matches and does not walk
+  into them, as tree -I does. Hidden folders are walked too. Use ^find for
+  GNU find."
   [& args]
   (let [[roots opts] (loop [as args roots [] opts {}]
                        (if-let [a (first as)]
@@ -131,15 +140,19 @@
                            "-name" (recur (nnext as) roots (assoc opts :name (second as)))
                            "-type" (recur (nnext as) roots (assoc opts :type ({"f" :file "d" :dir "l" :link} (second as))))
                            "-maxdepth" (recur (nnext as) roots (assoc opts :maxdepth (parse-long (second as))))
+                           "-exclude" (recur (nnext as) roots (update opts :exclude (fnil conj []) (second as)))
                            (recur (next as) (conj roots a) opts))
                          [(or (seq roots) ["."]) opts]))
-        matcher (when-let [n (:name opts)] (.getPathMatcher (FileSystems/getDefault) (str "glob:" n)))
+        glob (fn [g] (.getPathMatcher (FileSystems/getDefault) (str "glob:" g)))
+        matcher (some-> (:name opts) glob)
+        excluded? (let [ms (mapv glob (:exclude opts))]
+                    (fn [^File f] (let [n (.getFileName (.toPath f))] (some #(.matches ^java.nio.file.PathMatcher % n) ms))))
         walk (fn walk [^File dir rel depth]
                (lazy-seq
                 (mapcat (fn [n]
                           (let [f (File. dir ^String n)
                                 r (cond (= rel ".") n (str/ends-with? rel "/") (str rel n) :else (str rel "/" n))
-                                info (try (assoc (file-info (.toPath f) n) :path r) (catch Exception _ nil))]
+                                info (when-not (excluded? f) (try (assoc (file-info (.toPath f) n) :path r) (catch Exception _ nil)))]
                             (when info
                               (concat
                                (when (and (or (nil? matcher) (.matches matcher (.getFileName (.toPath f))))
@@ -184,6 +197,35 @@
     (for [p paths
           :let [[size files] (tree-size (File. ^String (st/resolve-path p)))]]
       {:path p :size size :files files})))
+
+;; ------------------------------------------------------------ which
+
+(defn which
+  "What each name runs, as maps {:name :kind :path}, in the order cljsh
+  tries them: :alias (:path is the line it expands to), :builtin (a shell
+  built-in), :command (a data command or defcmd), :program (its file),
+  :function (a Clojure function in the user namespace). Only the first,
+  the one that runs, unless -a, which lists every match, each program on
+  PATH included. ^which is the program."
+  [& args]
+  (let [[flags names] (flags+args args)
+        all? (flags \a)
+        dirs (str/split (get @st/env "PATH" "") #":")
+        builtins @(requiring-resolve 'cljsh.exec/shell-builtins)]
+    (mapcat
+     (fn [n]
+       (let [v (try (ns-resolve (the-ns 'user) (symbol n)) (catch Exception _ nil))
+             hits (concat
+                   (when-let [e (get @st/aliases n)] [{:name n :kind :alias :path e}])
+                   (when (builtins n) [{:name n :kind :builtin :path nil}])
+                   (when-let [c (get @st/commands n)] [{:name n :kind :command :path (if (symbol? c) (str c) nil)}])
+                   (for [d dirs
+                         :let [f (File. ^String d ^String n)]
+                         :when (and (.canExecute f) (not (.isDirectory f)))]
+                     {:name n :kind :program :path (str f)})
+                   (when (and v (fn? @v)) [{:name n :kind :function :path (str (symbol v))}]))]
+         (if all? (distinct hits) (take 1 hits))))
+     names)))
 
 ;; ------------------------------------------------------------ git, jj, herd
 

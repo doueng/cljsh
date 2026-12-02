@@ -56,7 +56,7 @@
 (def command-keys
   "The keys of the maps each data command returns, so Tab after : knows
   them before anything runs."
-  {"ls" [:name :type :size :modified :mode :target]
+  {"ls" [:name :type :size :modified :mode :target :user :group]
    "find" [:path :name :type :size :modified :mode :target]
    "find-files" [:path :name :type :size :modified :mode :target]
    "ps" [:pid :ppid :name :state :user :cpu-s :mem :threads :command]
@@ -70,6 +70,7 @@
    "jj-status" [:path :status :from]
    "jj-log" [:change :commit :author :time :bookmarks :empty :conflict :description]
    "services" [:service :state]
+   "which" [:name :kind :path]
    "sys" [:host :kernel :uptime-s :mem-total :mem-available :swap-used :load]
    "count-by" [:value :count] "enumerate" [:index :item] "transpose" [:key :value]
    "help" [:name :kind :doc]})
