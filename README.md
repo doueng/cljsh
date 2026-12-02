@@ -1,8 +1,8 @@
 # cljsh
 
 A shell with Clojure syntax that passes data between commands, like Nushell.
-It runs on babashka (bb): JLine for editing, libc through babashka.ffi for
-processes and job control. Design: docs/design.html
+It runs on babashka (bb) and on fastbb: its own line editor, and libc through
+babashka.ffi for the terminal, processes and job control. Design: docs/design.html
 
     ls | (filter #(> (:size %) 10240)) | (sort-by :size) | reverse
     (->> (ls) (filter #(> (:size %) 10240)) (sort-by :size) reverse)

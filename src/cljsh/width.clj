@@ -1,19 +1,94 @@
 (ns cljsh.width
   "Display columns of text, as the terminal draws it: CJK and emoji take
-  two, combining marks and joiners none. JLine's wcwidth, through
-  AttributedString (bb does not expose WCWidth itself)."
-  (:import [org.jline.utils AttributedString]))
+  two, combining marks, joiners and variation selectors none. A wcwidth of
+  cljsh's own (Markus Kuhn's wide ranges and the emoji blocks), so no line
+  editor library is needed for it.")
 
 (defn- ascii? [^String s] (every? #(< 31 (int %) 127) s))
+
+(def ^:private wide
+  "Code point ranges two columns wide, sorted."
+  [[0x1100 0x115F] [0x231A 0x231B] [0x2329 0x232A] [0x23E9 0x23EC] [0x23F0 0x23F0] [0x23F3 0x23F3]
+   [0x25FD 0x25FE] [0x2614 0x2615] [0x2648 0x2653] [0x267F 0x267F] [0x2693 0x2693] [0x26A1 0x26A1]
+   [0x26AA 0x26AB] [0x26BD 0x26BE] [0x26C4 0x26C5] [0x26CE 0x26CE] [0x26D4 0x26D4] [0x26EA 0x26EA]
+   [0x26F2 0x26F3] [0x26F5 0x26F5] [0x26FA 0x26FA] [0x26FD 0x26FD] [0x2705 0x2705] [0x270A 0x270B]
+   [0x2728 0x2728] [0x274C 0x274C] [0x274E 0x274E] [0x2753 0x2755] [0x2757 0x2757] [0x2795 0x2797]
+   [0x27B0 0x27B0] [0x27BF 0x27BF] [0x2B1B 0x2B1C] [0x2B50 0x2B50] [0x2B55 0x2B55]
+   [0x2E80 0x303E] [0x3041 0x33FF] [0x3400 0x4DBF] [0x4E00 0x9FFF] [0xA000 0xA4CF] [0xA960 0xA97F]
+   [0xAC00 0xD7A3] [0xF900 0xFAFF] [0xFE10 0xFE19] [0xFE30 0xFE6F] [0xFF00 0xFF60] [0xFFE0 0xFFE6]
+   [0x16FE0 0x16FE4] [0x17000 0x18AFF] [0x1B000 0x1B2FF] [0x1F004 0x1F004] [0x1F0CF 0x1F0CF]
+   [0x1F18E 0x1F18E] [0x1F191 0x1F19A] [0x1F200 0x1F202] [0x1F210 0x1F23B] [0x1F240 0x1F248]
+   [0x1F250 0x1F251] [0x1F260 0x1F265] [0x1F300 0x1F320] [0x1F32D 0x1F335] [0x1F337 0x1F37C]
+   [0x1F37E 0x1F393] [0x1F3A0 0x1F3CA] [0x1F3CF 0x1F3D3] [0x1F3E0 0x1F3F0] [0x1F3F4 0x1F3F4]
+   [0x1F3F8 0x1F43E] [0x1F440 0x1F440] [0x1F442 0x1F4FC] [0x1F4FF 0x1F53D] [0x1F54B 0x1F54E]
+   [0x1F550 0x1F567] [0x1F57A 0x1F57A] [0x1F595 0x1F596] [0x1F5A4 0x1F5A4] [0x1F5FB 0x1F64F]
+   [0x1F680 0x1F6C5] [0x1F6CC 0x1F6CC] [0x1F6D0 0x1F6D2] [0x1F6D5 0x1F6D7] [0x1F6DC 0x1F6DF]
+   [0x1F6EB 0x1F6EC] [0x1F6F4 0x1F6FC] [0x1F7E0 0x1F7EB] [0x1F7F0 0x1F7F0] [0x1F90C 0x1F93A]
+   [0x1F93C 0x1F945] [0x1F947 0x1F9FF] [0x1FA70 0x1FAFF] [0x20000 0x2FFFD] [0x30000 0x3FFFD]])
+
+(defn- in-ranges? [rs cp]
+  (loop [lo 0 hi (dec (count rs))]
+    (when (<= lo hi)
+      (let [mid (quot (+ lo hi) 2)
+            [a b] (rs mid)]
+        (cond (< cp a) (recur lo (dec mid))
+              (> cp b) (recur (inc mid) hi)
+              :else true)))))
+
+(defn- zero-width? [cp]
+  (or (= cp 0x200B) (= cp 0x200C) (= cp 0x200D) (= cp 0x2060) (= cp 0xFEFF)
+      (<= 0xFE00 cp 0xFE0F) (<= 0xE0100 cp 0xE01EF) (<= 0x1F3FB cp 0x1F3FF)
+      (<= 0x0300 cp 0x036F) (<= 0x1AB0 cp 0x1AFF) (<= 0x1DC0 cp 0x1DFF) (<= 0x20D0 cp 0x20FF)
+      (<= 0xFE20 cp 0xFE2F) (<= 0xE0000 cp 0xE007F)
+      ;; Common combining marks and format characters by range: fastbb has
+      ;; no Character/getType.
+      (<= 0x0483 cp 0x0489) (<= 0x0591 cp 0x05BD) (<= 0x0610 cp 0x061A) (<= 0x064B cp 0x065F)
+      (<= 0x0900 cp 0x0903) (<= 0x093A cp 0x094F) (= cp 0x0E31) (<= 0x0E34 cp 0x0E3A) (<= 0x0E47 cp 0x0E4E)
+      (<= 0x200E cp 0x200F) (<= 0x202A cp 0x202E) (<= 0x2066 cp 0x206F)))
+
+(defn cp-width
+  "Columns of code point cp: 0, 1 or 2 (control characters 0)."
+  [cp]
+  (cond (< cp 32) 0
+        (< cp 127) 1
+        (< cp 0xA0) 0
+        (zero-width? cp) 0
+        (in-ranges? wide cp) 2
+        :else 1))
+
+(defn code-points
+  "The code points of s, surrogate pairs joined."
+  [^String s]
+  (let [n (count s)]
+    (loop [i 0 acc (transient [])]
+      (if (>= i n)
+        (persistent! acc)
+        (let [c (int (.charAt s i))]
+          (if (and (<= 0xD800 c 0xDBFF) (< (inc i) n))
+            (let [d (int (.charAt s (inc i)))]
+              (if (<= 0xDC00 d 0xDFFF)
+                (recur (+ i 2) (conj! acc (+ 0x10000 (bit-shift-left (- c 0xD800) 10) (- d 0xDC00))))
+                (recur (inc i) (conj! acc c))))
+            (recur (inc i) (conj! acc c))))))))
 
 (defn display-width
   "Columns s takes on a terminal."
   [^String s]
-  (if (ascii? s) (count s) (.columnLength (AttributedString. s))))
+  (if (ascii? s) (count s) (reduce + 0 (map cp-width (code-points s)))))
 
 (defn cut
   "The longest start of s that fits in w columns."
   [^String s w]
   (if (ascii? s)
     (subs s 0 (min w (count s)))
-    (str (.columnSubSequence (AttributedString. s) 0 (int w)))))
+    (let [n (count s)]
+      (loop [i 0 used 0]
+        (if (>= i n)
+          s
+          (let [c (int (.charAt s i))
+                pair? (and (<= 0xD800 c 0xDBFF) (< (inc i) n) (<= 0xDC00 (int (.charAt s (inc i))) 0xDFFF))
+                cp (if pair? (+ 0x10000 (bit-shift-left (- c 0xD800) 10) (- (int (.charAt s (inc i))) 0xDC00)) c)
+                cw (cp-width cp)]
+            (if (> (+ used cw) w)
+              (subs s 0 i)
+              (recur (if pair? (+ i 2) (inc i)) (+ used cw)))))))))

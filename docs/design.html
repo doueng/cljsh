@@ -145,6 +145,7 @@ ps | count-by :user
 </table>
 <p>Jolt numbers come from T241's /home/engstrand/guix/docs/jolt-vs-bb.html; a shell evaluates each line you type, and Jolt compiles every form, which is 26 times slower than bb's interpreter. nu is 0.103.0 from Guix.<span class=sn></span><span class=sidenote>hyperfine -N, 5 to 20 runs. The bb pipeline is java.nio directory streams and core <code>filter</code> and <code>sort-by</code>; nu is <code>ls /gnu/store | where size &gt; 10kb | sort-by size | reverse | length</code>.</span></p>
 <p>bb also carries the two parts a shell needs most. It bundles <b>JLine</b> 4.6, a line editor for the JVM with history, completion, highlighting and vi keys, and lets Clojure code implement its completer and highlighter. And it has <b>babashka.ffi</b>, which calls C functions in libc directly. A first test started <code>sh</code> through libc's <code>posix_spawnp</code> in its own process group and read its exit code 3 back through <code>waitpid</code>, in 3.4 ms.</p>
+<p>Later (T269) cljsh left JLine for an editor of its own, so it runs the same on fastbb, whose JLine is only a plain line reader. cljsh.term sets raw mode, reads the size and catches signals through babashka.ffi and <code>sun.misc.Signal</code>; cljsh.editor turns keys into steps of cljsh.edit and cljsh.vi; cljsh.screen draws the line, colours, autosuggestion and menu as one pure function to a string; cljsh.history keeps JLine's file format, so old history still loads. The sections below on JLine describe how the start was first made fast; the instant prompt and the background loading stay.</p>
 <p class=so><b>So:</b> build on bb: it starts as fast as nu, evaluates lines 26 times faster than Jolt, and already has a line editor and a way to call libc.</p>
 </section>
 
@@ -319,12 +320,12 @@ cat log.txt | (filter #(re-find #"ERROR" %)) | wc -l</code></pre>
 
 <section id=whole>
 <h2>The whole picture</h2>
-<p>cljsh is a bb program. It reads a line with JLine. A line that starts with a paren is Clojure, anything else is a command line, and a paren form inside a command is a value or a <code>->></code> stage. Commands run through libc as process groups that own the terminal, so Ctrl+C and Ctrl+Z work as in fish. Between programs flow bytes in kernel pipes; into Clojure they flow as lazy lines; out of Clojure as text, lines or JSON. Built-ins such as <code>ls</code>, <code>ps</code> and <code>df</code> return lazy seqs of maps, and the printer draws a screen of them as a table.</p>
+<p>cljsh is a bb program, and runs on fastbb too. It reads a line with its own editor. A line that starts with a paren is Clojure, anything else is a command line, and a paren form inside a command is a value or a <code>->></code> stage. Commands run through libc as process groups that own the terminal, so Ctrl+C and Ctrl+Z work as in fish. Between programs flow bytes in kernel pipes; into Clojure they flow as lazy lines; out of Clojure as text, lines or JSON. Built-ins such as <code>ls</code>, <code>ps</code> and <code>df</code> return lazy seqs of maps, and the printer draws a screen of them as a table.</p>
 <figure>
 <figcaption>One line through cljsh. Red marks the only places where bytes become values.</figcaption>
 <svg viewBox='0 0 360 200' role=img aria-label='cljsh architecture'>
 <g font-size='13' fill='#33302e' font-family='Georgia,serif'>
-<text x='0' y='16'>JLine: edit, history, complete</text>
+<text x='0' y='16'>editor: edit, history, complete</text>
 <line x1='90' y1='24' x2='90' y2='44' stroke='#33302e'/>
 <text x='0' y='60'>first char ( [ { # : '  →  Clojure (SCI)</text>
 <text x='0' y='80'>otherwise  →  command line parser</text>

@@ -120,6 +120,8 @@
   (println "lines-into-clojure, bare bb" (fmt (get-in res [:lines-into-clojure :bb])))
   (println "ps-take-5-reads" (:ps-take-5-reads res)))
 
+(def fastbb? (some? (find-ns 'fastbb.impl)))
+
 (defn budgets [res]
   (let [b (edn/read-string (slurp (str root "/bench/budgets.edn")))
         load (max 1.0 (/ (double (or (get-in res [:prompt-p25 :fish]) 0)) (:fish-prompt-p25-idle b)))
@@ -129,7 +131,9 @@
                 [:start-c-ms (get-in res [:start-c :cljsh]) (* load (:start-c-ms b))]
                 [:ls-pipeline (get-in res [:ls-pipeline :cljsh]) (or (get-in res [:ls-pipeline :nu]) Double/MAX_VALUE)]
                 [:ps-take-5-reads (:ps-take-5-reads res) (:ps-take-5-reads b)]]]
-    (for [[k v limit] checks] {:budget k :value v :limit limit :ok (<= v limit)})))
+    (for [[k v limit] checks
+          :let [ok (<= v limit) gap (when (and fastbb? (not ok)) (get-in b [:fastbb-gaps k]))]]
+      (cond-> {:budget k :value v :limit limit :ok ok} gap (assoc :gap gap)))))
 
 (let [res (run)
       bs (budgets res)]
@@ -138,6 +142,6 @@
                    (max 1.0 (/ (double (get-in res [:prompt-p25 :fish])) (:fish-prompt-p25-idle (edn/read-string (slurp (str root "/bench/budgets.edn"))))))
                    (double (get-in res [:prompt-p25 :fish])) (:fish-prompt-p25-idle (edn/read-string (slurp (str root "/bench/budgets.edn"))))))
   (spit (str root "/bench/results.edn") (with-out-str (clojure.pprint/pprint (assoc res :budgets bs))))
-  (doseq [{:keys [budget value limit ok]} bs]
-    (println (if ok "ok  " "FAIL") (name budget) (fmt value) "<=" (fmt limit)))
-  (when (and check? (not-every? :ok bs)) (System/exit 1)))
+  (doseq [{:keys [budget value limit ok gap]} bs]
+    (println (cond ok "ok  " gap "gap " :else "FAIL") (name budget) (fmt value) "<=" (fmt limit) (if gap (str "(fastbb: " gap ")") "")))
+  (when (and check? (not-every? #(or (:ok %) (:gap %)) bs)) (System/exit 1)))

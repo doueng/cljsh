@@ -5,8 +5,8 @@
 ;; A key is a chord such as ctrl+a, alt+., shift+enter or ctrl+left, or chords
 ;; in a row: "ctrl+x ctrl+e". cljsh binds every byte sequence terminals send
 ;; for it (legacy, xterm and the kitty keyboard protocol, cljsh.keys).
-;; A keyword is a cljsh action (help keys lists them); a string is a JLine
-;; widget by name, such as "clear-screen" or "complete-word".
+;; A keyword is a cljsh action (help keys lists them); a string is a
+;; widget by its JLine name, such as "clear-screen" or "complete-word".
 ;;
 ;; Inside the Rex window, bare Ctrl+h/j/k/l move focus unless keyleader's
 ;; :terminal :keeps rule gives the key to cljsh (desktop/configs/keybindings/

@@ -1,19 +1,20 @@
 (ns cljsh.run
   "Running and printing one line, shared by the interactive shell and
-  cljsh -c. Kept apart from cljsh.repl so -c does not load JLine glue."
+  cljsh -c. Kept apart from cljsh.repl so -c does not load the editor."
   (:require [cljsh.exec :as exec]
             [cljsh.parse :as parse]
-            [cljsh.state :as st])
-  (:import [org.jline.terminal Terminal]))
+            [cljsh.state :as st]))
 
-(defn- term-size [^Terminal t]
-  (let [w (.getWidth t) h (.getHeight t)]
+(defn- term-size []
+  (let [[w h] ((requiring-resolve 'cljsh.term/size))]
     [(if (pos? w) w 120) (if (pos? h) h 40)]))
 
 (defn print-value
-  "Prints v as a table or pprint, at most one screen of rows."
-  [v ^Terminal t]
-  (let [[w h] (if t (term-size t) [120 1000])
+  "Prints v as a table or pprint, at most one screen of rows; on the
+  terminal (tty? true) as wide as it is, in colour."
+  [v tty?]
+  (let [t tty?
+        [w h] (if t (term-size) [120 1000])
         opts {:width w :max-rows (if t (max 20 (- h 4)) 1000) :color (boolean t)}
         out (fn [s] (println s) (flush))]
     ;; A lazy seq may come slowly (a program's lines): cljsh.stream prints

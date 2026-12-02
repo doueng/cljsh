@@ -56,8 +56,8 @@
 (defn- echo-off!
   "Turns off the terminal's echo until the editor is ready, so keys typed
   under the instant prompt are drawn once, by the editor. Returns a fn that
-  puts the terminal's modes back. JLine saves the modes it finds when it
-  starts and restores them on close, so main restores them again after."
+  puts the terminal's modes back: after each line the editor edits, and
+  at the end."
   []
   (let [arena (ffi/global-arena)
         saved (ffi/alloc arena 64)
@@ -76,18 +76,10 @@
   (when-let [f (and (find-ns 'cljsh.exec) (resolve 'cljsh.exec/hangup-all!))] (f)))
 
 (defn- interactive! []
-  ;; JLine 4 probes the terminal on start. Its grapheme-cluster probe prints
-  ;; test emoji and reads the cursor twice: 57 ms of a 72 ms start here.
-  (System/setProperty "org.jline.terminal.graphemeCluster" "false")
-  (System/setProperty "org.jline.terminal.probe.timeout" "50")
-  ;; Building the terminal takes 10 to 18 ms and is the longest step to the
-  ;; editor, so it starts first and the rest loads meanwhile. Whether it saw
-  ;; the echo on or off does not matter: the editor restores the modes main
-  ;; found before each line and after close.
-  (let [term-f (future (-> (org.jline.terminal.TerminalBuilder/builder) (.system true) (.build)))
-        ;; The keymap loads meanwhile too, from its cache when current; only
-        ;; that thread loads cljsh.keys and cljsh.keymap, and the editor waits for it.
-        _ (reset! st/keymap (future (require 'cljsh.keycache) ((resolve 'cljsh.keycache/prepared))))
+  ;; The keymap loads on a thread of its own, from its cache when current;
+  ;; only that thread loads cljsh.keys and cljsh.keymap, and the editor
+  ;; waits for it.
+  (let [_ (reset! st/keymap (future (require 'cljsh.keycache) ((resolve 'cljsh.keycache/prepared))))
         restore (echo-off!)
         _ (require 'cljsh.prompt)
         _ (reset! (pv 'restore-tty) restore)
@@ -97,8 +89,7 @@
         _ (when (get @st/env "OSC7577_TOKEN")
             (when-let [s ((requiring-resolve 'cljsh.resume/report) true)] (print s) (flush)))
         _ (setup-user-ns!)
-        _ (require 'cljsh.repl)
-        term @term-f]
+        _ (require 'cljsh.repl)]
     (reset! st/tty 0)
     ;; Ignore SIGTSTP, SIGTTOU, SIGTTIN and SIGQUIT; lead our own process group
     ;; and own the terminal. cljsh.posix would cost 4 ms to load here.
@@ -110,9 +101,8 @@
     ;; one hangs up every job, as bash does, so none outlives the shell.
     (.addShutdownHook (Runtime/getRuntime) (Thread. ^Runnable hangup-on-exit!))
     (load-config!)
-    (try ((requiring-resolve 'cljsh.repl/repl) term)
-         (finally (.close ^org.jline.terminal.Terminal term)
-                  ((pv 'restore-tty!))))))
+    (try ((requiring-resolve 'cljsh.repl/repl))
+         (finally ((pv 'restore-tty!))))))
 
 (defn -main [& args]
   (when (seq args) (setup-user-ns!))

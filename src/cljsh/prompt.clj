@@ -1,6 +1,6 @@
 (ns cljsh.prompt
   "The prompt, and the instant prompt: main prints the default prompt as
-  soon as bb has started, before JLine and the editor load, and the editor
+  soon as bb has started, before the editor loads, and the editor
   erases and redraws it when it is ready (docs/design.html step 12)."
   (:require [clojure.string :as str]
             [cljsh.state :as st]

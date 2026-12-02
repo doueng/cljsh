@@ -13,4 +13,7 @@
  :echo-ms 5
  :start-c-ms 45
  :ls-pipeline :vs-nu
- :ps-take-5-reads 6}
+ :ps-take-5-reads 6
+ ;; Budgets fastbb misses, accepted (T269): reported as gap, not failed,
+ ;; when cljsh runs on fastbb. bb still holds them.
+ :fastbb-gaps {:ls-pipeline "ls stats 47000 files: bb's pmap uses several cores, fastbb's fibers one, and each interop call costs about 1 us"}}

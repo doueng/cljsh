@@ -3,7 +3,8 @@
             [clojure.edn :as edn]
             [cljsh.keymap :as keymap]
             [cljsh.keys :as k]
-            [cljsh.edit :as edit]))
+            [cljsh.edit :as edit]
+            [cljsh.term :as term]))
 
 (def rex (edn/read-string (slurp "test/cljsh/rex_keys.edn")))
 
@@ -39,10 +40,10 @@
 
 (deftest a-chord-lead-waits-for-the-next-key
   ;; Found in a Rex pane: Ctrl+X then Ctrl+E typed apart never matched,
-  ;; since JLine binds Ctrl+X alone and waits only 10 ms after it.
-  (let [bs [["ctrl+x ctrl+e" :edit-in-editor (k/sequences "ctrl+x ctrl+e")]
-            ["ctrl+a" :beginning-of-line (k/sequences "ctrl+a")]]]
-    (is (some #{"\u0018"} (keymap/chord-leads bs)))
-    (is (= (set (k/sequences "ctrl+x")) (set (keymap/chord-leads bs))))
-    (is (empty? (keymap/chord-leads (conj bs ["ctrl+x" :nothing (k/sequences "ctrl+x")])))
-        "a lead bound on its own stays bound")))
+  ;; when Ctrl+X alone was bound and waited only 10 ms after it. An unbound
+  ;; lead is only a prefix, so read-key waits for the next byte.
+  (let [t (term/trie [["\u0018\u0005" :edit-in-editor] ["\u0001" :beginning-of-line]])]
+    (is (contains? (:prefixes t) "\u0018"))
+    (is (not (contains? (:bound t) "\u0018")))
+    (is (contains? (:bound (term/trie [["\u0018" :nothing] ["\u0018\u0005" :edit-in-editor]])) "\u0018")
+        "a lead bound on its own stays bound, and waits ambiguous-ms")))

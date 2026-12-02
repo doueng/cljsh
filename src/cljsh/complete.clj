@@ -5,9 +5,7 @@
   (:require [clojure.string :as str]
             [cljsh.exec :as exec]
             [cljsh.parse :as parse]
-            [cljsh.state :as st])
-  (:import [org.jline.reader Candidate ParsedLine]
-           [org.jline.utils AttributedString AttributedStringBuilder AttributedStyle]))
+            [cljsh.state :as st]))
 
 ;; ------------------------------------------------------------ candidates
 
@@ -198,21 +196,36 @@
     (for [c (distinct (command-names)) :when (str/starts-with? c word)] {:value c :group "commands"})
     :else (or (seq (arg-candidates line cursor word)) (path-candidates word))))
 
-(defn complete [_reader ^ParsedLine pl ^java.util.List out]
-  (let [line (.line pl) cursor (.cursor pl) word (subs (.word pl) 0 (.wordCursor pl))]
-    (doseq [{:keys [value display group complete]} (take 2000 (candidates line cursor word))]
-      (.add out (Candidate. value (or display value) group nil nil nil (if (nil? complete) true complete))))))
+(defn word-start
+  "Where the word the cursor ends begins: after the last space or bracket,
+  pipe, semicolon, ampersand or quote before the cursor."
+  [^String line cursor]
+  (loop [i cursor]
+    (if (and (pos? i) (not (let [c (.charAt line (dec i))]
+                             (or (Character/isWhitespace c) (#{\( \) \[ \] \{ \} \| \; \& \"} c)))))
+      (recur (dec i))
+      i)))
+
+(defn complete
+  "{:start where the word begins :candidates [{:value :display :group
+  :complete}]} for the word ending at cursor in line."
+  [^String line cursor]
+  (let [start (word-start line cursor)
+        word (subs line start cursor)]
+    {:start start
+     :candidates (vec (for [c (take 2000 (candidates line cursor word))]
+                        (update c :complete #(if (nil? %) true %))))}))
 
 ;; ------------------------------------------------------------ highlighting
 
-(def ^:private s-cmd (.foreground AttributedStyle/DEFAULT AttributedStyle/GREEN))
-(def ^:private s-bad (.foreground AttributedStyle/DEFAULT AttributedStyle/RED))
-(def ^:private s-str (.foreground AttributedStyle/DEFAULT AttributedStyle/YELLOW))
-(def ^:private s-kw (.foreground AttributedStyle/DEFAULT AttributedStyle/CYAN))
-(def ^:private s-num (.foreground AttributedStyle/DEFAULT AttributedStyle/MAGENTA))
-(def ^:private s-op (.bold AttributedStyle/DEFAULT))
-(def ^:private s-dim (.faint AttributedStyle/DEFAULT))
-(def ^:private s-var (.foreground AttributedStyle/DEFAULT AttributedStyle/BLUE))
+(def ^:private s-cmd "\u001b[32m")
+(def ^:private s-bad "\u001b[31m")
+(def ^:private s-str "\u001b[33m")
+(def ^:private s-kw "\u001b[36m")
+(def ^:private s-num "\u001b[35m")
+(def ^:private s-op "\u001b[1m")
+(def ^:private s-dim "\u001b[2m")
+(def ^:private s-var "\u001b[34m")
 
 (defn- clj-spans
   "Style spans [start end style] for Clojure text s beginning at offset."
@@ -261,19 +274,12 @@
             (recur ts (and cmd-pos assign?)
                    (cond-> (into acc clj) style (conj [(:start t) (:end t) style])))))))))
 
-(defn spans [^String line]
+(defn spans
+  "Colour spans [start end sgr] of line, an SGR escape string each."
+  [^String line]
   (case (parse/classify line)
     :clj (clj-spans line 0)
     :shell (shell-spans line)
     []))
 
-(defn highlight ^AttributedString [^String line]
-  (let [sb (AttributedStringBuilder.)
-        sp (sort-by first (spans line))]
-    (loop [i 0 [[s e style] & more] sp]
-      (cond
-        (nil? s) (do (.append sb (subs line (min i (count line)))) (.toAttributedString sb))
-        (< s i) (recur i more)
-        :else (do (.append sb (subs line i s))
-                  (.styled sb ^AttributedStyle style ^CharSequence (subs line s (min e (count line))))
-                  (recur (min e (count line)) more))))))
+

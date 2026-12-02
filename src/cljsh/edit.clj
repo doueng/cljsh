@@ -1,9 +1,7 @@
 (ns cljsh.edit
-  "The line editor's logic as data, apart from JLine: a state {:buf :cur :kill
-  :yank :hist :tok :arg :last}, and step, a pure function from a state and an
-  action to the next state. JLine still draws, reads keys, completes and owns
-  the buffer during readLine; each cljsh widget copies the buffer and cursor in,
-  steps, and copies them back (cljsh.repl). Actions follow fish's defaults:
+  "The line editor's logic as data: a state {:buf :cur :kill :yank :hist :tok
+  :arg :last}, and step, a pure function from a state and an action to the
+  next state. cljsh.editor reads keys, draws and completes around it. Actions follow fish's defaults:
   line and word motion, kills that collect in a kill ring, yank and yank-pop,
   Up and Down prefix search in history, Alt+Up and Alt+Down token search,
   Alt+. for the last argument, and Ctrl+D, Ctrl+C and Enter. The Quint model
@@ -21,7 +19,7 @@
   ([buf cur] {:buf buf :cur (max 0 (min cur (count buf))) :kill [] :yank nil :hist nil :tok nil :arg nil :last nil}))
 
 (defn sync
-  "st with JLine's buffer and cursor. An edit made outside step (typing a
+  "st with buffer buf and cursor cur. An edit made outside step (typing a
   letter) ends any yank, search or Alt+. cycle under way."
   [st buf cur]
   (if (and (= buf (:buf st)) (= cur (:cur st)))
@@ -302,8 +300,8 @@
   "What Enter does to line s with the cursor at cur, by the paren rule. An
   open Clojure form gets a new line, indented under it; a blank last line
   closes the forms by their indentation (cljsh.parinfer) and runs them; any
-  other line runs (JLine itself continues an open command line, a trailing
-  pipe or quote, through the parser). Returns :accept, [:insert text] or
+  other line runs (the editor continues an open command line, a trailing
+  pipe or quote, through the parser: incomplete?). Returns :accept, [:insert text] or
   [:replace text]."
   [s cur]
   (if (and (= :clj (parse/classify s)) (parse/incomplete? s))
