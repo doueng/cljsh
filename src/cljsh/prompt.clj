@@ -22,9 +22,10 @@
 
 (defn default-prompt
   "Your fish prompt: 🐟, a no-break-space cell marker, the folder in bold
-  bright magenta, a second line with the marker. No exit code: $? has it."
+  bright magenta, a second line with the marker, the prompt symbol (a blank
+  by default; set-prompt-symbol! sets it) and a space. No exit code: $? has it."
   []
-  (str "🐟\u00a0\u001b[1;95m" (prompt-cwd) "\u001b[0m" "\n\u00a0  "))
+  (str "🐟\u00a0\u001b[1;95m" (prompt-cwd) "\u001b[0m" "\n\u00a0" @st/prompt-symbol " "))
 
 (defn prompt-str []
   (or (when-let [f @st/prompt-fn] (try (f) (catch Throwable _ nil))) (default-prompt)))

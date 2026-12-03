@@ -244,7 +244,8 @@ max     31265</code></pre>
 (defn big [rows]
   (filter #(&gt; (:size %) 10240) rows))
 
-(set-prompt! (fn [] (str (cwd) " λ ")))</code></pre>
+(set-prompt-symbol! "λ")   ; or replace the prompt:
+;; (set-prompt! (fn [] (str (cwd) " λ ")))</code></pre>
 <pre><code>today</code></pre>
 <pre class=out><code>key      value
 ───────  ──────────

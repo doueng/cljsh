@@ -84,3 +84,9 @@
   "Sets the prompt to (f), a string with ANSI styles allowed."
   [f]
   (reset! st/prompt-fn f) nil)
+
+(defn set-prompt-symbol!
+  "Sets the symbol the default prompt shows before the input, such as
+  \"λ\", \">\" or \"$\"; a blank by default."
+  [s]
+  (reset! st/prompt-symbol (str s)) nil)

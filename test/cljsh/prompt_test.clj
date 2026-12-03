@@ -1,7 +1,9 @@
 (ns cljsh.prompt-test
   (:require [clojure.test :refer [deftest is]]
+            [cljsh.api :as api]
             [cljsh.prompt :as prompt]
-            [cljsh.state :as st]))
+            [cljsh.state :as st]
+            [cljsh.width :as width]))
 
 (deftest default-prompt-hides-exit-code
   (let [before @st/last-exit]
@@ -11,6 +13,17 @@
            (is (= ok (prompt/default-prompt)))
            (is (not (re-find #"\u001b\[31m" (prompt/default-prompt)))))
          (finally (reset! st/last-exit before)))))
+
+(deftest prompt-symbol-goes-before-the-input
+  (let [before @st/prompt-symbol]
+    (try (reset! st/prompt-symbol " ")
+         ;; The default is the plain fish prompt: marker and two blanks.
+         (is (re-find #"\n\u00a0  $" (prompt/default-prompt)))
+         (api/set-prompt-symbol! "λ")
+         (is (re-find #"\n\u00a0λ $" (prompt/default-prompt)))
+         ;; One column, as the blank was, so the input starts where it did.
+         (is (= 3 (width/display-width (last (clojure.string/split (prompt/default-prompt) #"\n")))))
+         (finally (reset! st/prompt-symbol before)))))
 
 (deftest erase-code-counts-rows
   ;; Two lines: back up one row.

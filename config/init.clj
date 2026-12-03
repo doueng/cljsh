@@ -1,6 +1,7 @@
 ;; An example cljsh config: plain Clojure, loaded into the user namespace at start.
-;; Functions from cljsh.api are referred: defalias, defcmd, set-prompt!, sh,
-;; lines, run, getenv, setenv!, ls, ps, df, which, open, from, to, parse, http-get.
+;; Functions from cljsh.api are referred: defalias, defcmd, set-prompt!,
+;; set-prompt-symbol!, sh, lines, run, getenv, setenv!, ls, ps, df, which, open,
+;; from, to, parse, http-get.
 
 ;; Aliases carried over from a fish config, each run by
 ;; cljsh's data commands so it returns data, as ls does: ls -l adds :user
@@ -50,5 +51,6 @@
                                      (filter #(.canRead %))
                                      first slurp clojure.string/trim parse-long)))
 
-;; The prompt is fish's (🐟, cell markers, folder in bold magenta). To change it:
+;; The prompt is fish's (🐟, cell markers, folder in bold magenta). To give
+;; it a symbol before the input: (set-prompt-symbol! "λ"). To replace it:
 ;; (set-prompt! (fn [] (str (cwd) " λ ")))

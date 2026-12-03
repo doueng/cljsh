@@ -43,7 +43,8 @@
   help commands   every command and function, with its doc
   help keys       every key and what it does (~/.config/cljsh/keymap.edn)
   help NAME       one of them; describe VALUE says what a value is
-  Config: ~/.config/cljsh/init.clj (defalias, defcmd, set-prompt!).")
+  Config: ~/.config/cljsh/init.clj (defalias, defcmd, set-prompt!,
+  set-prompt-symbol!).")
 
 (defn- first-line [s] (some-> s str/trim (str/split-lines) first str/trim))
 
