@@ -8,6 +8,7 @@
             [babashka.process :as p]
             [clojure.edn :as edn]
             [cljsh.dirs :as dirs]
+            [cljsh.ipc :as ipc]
             [clojure.string :as str]
             [cljsh.parse :as parse]
             [cljsh.posix :as px]
@@ -31,13 +32,28 @@
   [cell]
   (let [v @cell] (vreset! cell nil) v))
 
+(defn- has-placeholder?
+  "True when form references the _ placeholder symbol (outside nested fn/let bindings)."
+  [form]
+  (cond
+    (= '_ form) true
+    (and (seq? form) ('#{quote fn fn* clojure.core/fn} (first form))) false
+    (coll? form) (boolean (some has-placeholder? form))
+    :else false))
+
 (defn stage-fn
   "The function of a cell (take-input!) that a parenthesised stage applies to
-  its input: a fn literal is called with it, any other form gets it threaded
-  last, as ->> does."
+  its input: a fn literal is called with it; a form containing `_` binds `_`
+  to the input (as-> semantics); any other form gets it threaded last (->>)."
   [form]
-  (if (and (seq? form) ('#{fn* fn clojure.core/fn} (first form)))
+  (cond
+    (and (seq? form) ('#{fn* fn clojure.core/fn} (first form)))
     (let [f (eval-form form)] (fn [cell] (f (take-input! cell))))
+    (has-placeholder? form)
+    (eval-form (list 'fn '[cljsh-cell]
+                     (list 'let '[_ (cljsh.exec/take-input! cljsh-cell)]
+                           form)))
+    :else
     (eval-form (list 'fn '[cljsh-cell] (let [in '(cljsh.exec/take-input! cljsh-cell)]
                                         (if (seq? form) (concat form [in]) (list form in)))))))
 
@@ -364,16 +380,87 @@
 
 (defn- source-value
   "The input value of a Clojure stage given the previous stage's output.
-  Streams opened here are added to to-close, closed when the line is done."
+  If the upstream fastbb/cljsh process wrote a zero-copy fastbb.flat frame on
+  CLJSH_OUT_FD (:flat-fd), map it directly; otherwise read UTF-8 lines from :fd."
   [src to-close]
   (case (:kind src)
     nil nil
     :value (:value src)
-    :fd (let [s (fd-stream (:fd src))]
-          (swap! to-close conj s)
-          (value/reader-lines (value/stream-reader s) nil))))
+    :fd (let [flat-v (when-let [ffd (:flat-fd src)]
+                       (try (ipc/read-fd ffd)
+                            (finally (px/close ffd))))]
+          (if (some? flat-v)
+            (do (px/close (:fd src)) flat-v)
+            (let [s (fd-stream (:fd src))]
+              (swap! to-close conj s)
+              (value/reader-lines (value/stream-reader s) nil))))))
 
 (declare run-shell-builtin)
+
+(defn- compile-q-clause
+  "Rewrites a `?` predicate clause like (> :size 10kb) or (= :type :file) into
+  an expression over row symbol `row-sym`. Keywords in value position of
+  comparison ops stay keywords if the first arg was already a keyword column."
+  [row-sym form]
+  (let [unit-sym? (fn [x] (and (symbol? x) (nil? (namespace x))
+                               (re-matches #"(?i)\d+(?:\.\d+)?(b|kb|mb|gb|tb|kib|mib|gib|tib|ms|s|m|h|d|w)" (name x))))]
+    (cond
+      (keyword? form) (list 'cljsh.std/get-path row-sym form)
+      (and (string? form)
+           (re-matches #"(?i)\d+(?:\.\d+)?(b|kb|mb|gb|tb|kib|mib|gib|tib|ms|s|m|h|d|w)" form))
+      (let [std-arg (requiring-resolve 'cljsh.std/arg)
+            dur-ms ((requiring-resolve 'cljsh.std/parse-duration-ms) form)]
+        (if dur-ms (list 'cljsh.std/ago form) (std-arg form)))
+      (unit-sym? form) (let [s (name form)
+                             std-arg (requiring-resolve 'cljsh.std/arg)
+                             dur-ms ((requiring-resolve 'cljsh.std/parse-duration-ms) s)]
+                         (if dur-ms
+                           (list 'cljsh.std/ago s)
+                           (std-arg s)))
+      (seq? form)
+      (let [[op & args] form]
+        (cond
+          (= 'quote op) form
+          ;; In (= :type :file) or (not= :type :dir), the first keyword is a column
+          ;; lookup and the second keyword is a literal keyword value!
+          (and ('#{= not=} op) (= 2 (count args)) (keyword? (first args)) (keyword? (second args)))
+          (list op (list 'cljsh.std/get-path row-sym (first args)) (second args))
+          ;; In (> :size 10kb) etc., handle nil column values safely and parse units.
+          (and ('#{> >= < <=} op) (= 2 (count args)))
+          (let [lhs (compile-q-clause row-sym (first args))
+                rhs (compile-q-clause row-sym (second args))]
+            (list 'let ['x__ lhs]
+                  (list 'and '(some? x__) (list (case op > 'pos? >= '(comp not neg?) < 'neg? <= '(comp not pos?))
+                                                (list 'compare 'x__ rhs)))))
+          :else
+          (cons op (map #(compile-q-clause row-sym %) args))))
+      :else form)))
+
+(defn- build-q-stage
+  "Builds a fusible filter stage for `ls | ? (> :size 10kb) (= :type :file)`."
+  [word-parts redirs]
+  (let [row-sym (gensym "row__")
+        clauses (for [w (rest word-parts)]
+                  (cond
+                    (and (= 1 (count w)) (:clj (first w))) (compile-q-clause row-sym (:clj (first w)))
+                    :else (let [txt (str/join "" (expand-word w))
+                                v (read-arg txt)]
+                            (compile-q-clause row-sym v))))
+        pred-form (list 'fn [row-sym] (if (seq clauses) (cons 'and clauses) true))
+        pred (eval-form pred-form)
+        xf (filter pred)]
+    {:run :clj :redirs redirs :xf xf
+     :f (fn [cell] (filter pred (take-input! cell)))}))
+
+(defn- std-resolve-fusion [name args]
+  (when-let [sxf (try (requiring-resolve 'cljsh.std/stage-xf) (catch Exception _ nil))]
+    (let [xf (sxf name args)
+          sink (when-not xf
+                 (when-let [ss (try (requiring-resolve 'cljsh.std/stage-sink) (catch Exception _ nil))]
+                   (ss name args)))]
+      (cond xf {:xf xf}
+            sink {:sink sink}
+            :else nil))))
 
 (defn- classify-stage
   "Expands a :cmd stage and decides how it runs. prev is the plan of the
@@ -381,29 +468,41 @@
   [prev stage]
   (if (= :clj (:op stage))
     {:run :clj :f (stage-fn (:form stage)) :form (:form stage) :redirs (vec (:redirs stage))}
-    (let [argv (expand-words (:words stage))
-          assigns (into {} (for [[k w] (:assigns stage)] [k (str/join " " (expand-word w))]))
-          alias (get @st/aliases (first argv))
-          [argv extra-redirs] (if alias
-                                (let [a (-> (parse/parse alias) :items first :pipeline :stages first)]
-                                  [(into (expand-words (:words a)) (rest argv)) (:redirs a)])
-                                [argv nil])
-          redirs (into (vec extra-redirs) (:redirs stage))]
-      (if (empty? argv)
-        (do (swap! st/env merge assigns) {:run :noop})
-        (if-let [k (when (re-matches #":[\w.*+!?<>=-]+" (first argv)) (keyword (subs (first argv) 1)))]
-          ;; ls | :name: a keyword is a stage too, nushell's get: the field of
-          ;; a map, the column of a seq of maps.
-          {:run :clj :redirs redirs :f (fn [cell] (let [in (take-input! cell)] (if (and (sequential? in) (map? (first in))) (map k in) (get in k))))}
-         (let [r (resolve-command (first argv) (contains? #{:clj :shell} (:run prev)))]
-           (case (:kind r)
-             :external {:run :ext :argv (into [(or (:path r) (:name r))] (rest argv)) :env assigns :redirs redirs}
-             :shell {:run :shell :argv argv :redirs redirs}
-             :command (let [f (command-fn r)]
-                        {:run :clj :redirs redirs :f (apply-to-cell f (rest argv))})
-             :clj-fn (let [f @(:var r) args (map read-arg (rest argv))]
-                       {:run :clj :redirs redirs :f (apply-to-cell f args)})
-             :unknown (throw (ex-info (str (first argv) ": command not found") {:cmd (first argv) :exit 127})))))))))
+    ;; `?` predicate shorthand: keep raw Clojure clauses unevaluated so keywords
+    ;; and size/duration literals compile into a row predicate transducer.
+    (if (and (seq (:words stage)) (#{[{:lit "?"}] [{:glob "?"}]} (first (:words stage))) (empty? (:assigns stage)))
+      (build-q-stage (:words stage) (vec (:redirs stage)))
+      (let [argv (expand-words (:words stage))
+            assigns (into {} (for [[k w] (:assigns stage)] [k (str/join " " (expand-word w))]))
+            alias (get @st/aliases (first argv))
+            [argv extra-redirs] (if alias
+                                  (let [a (-> (parse/parse alias) :items first :pipeline :stages first)]
+                                    [(into (expand-words (:words a)) (rest argv)) (:redirs a)])
+                                  [argv nil])
+            redirs (into (vec extra-redirs) (:redirs stage))]
+        (if (empty? argv)
+          (do (swap! st/env merge assigns) {:run :noop})
+          (if-let [k (when (re-matches #":[\w.*+!?<>=-]+" (first argv)) (keyword (subs (first argv) 1)))]
+            ;; ls | :name or ls | :a.b: a keyword is a stage too, nushell's get:
+            ;; the field of a map, or the column of a seq of maps.
+            (let [getter ((requiring-resolve 'cljsh.std/key-getter) k)]
+              {:run :clj :redirs redirs
+               :f (fn [cell] (let [in (take-input! cell)]
+                               (if (and (sequential? in) (map? (first in))) (map getter in) (getter in))))})
+           (let [r (resolve-command (first argv) (or (contains? #{:clj :shell} (:run prev))
+                                                     (boolean (:flat-out prev))))]
+             (case (:kind r)
+               :external (let [av (into [(or (:path r) (:name r))] (rest argv))]
+                           {:run :ext :argv av :env assigns :redirs redirs
+                            :flat-out (and (ipc/flat-available?) (ipc/flat-capable-cmd? av (merge @st/env assigns)))})
+               :shell {:run :shell :argv argv :redirs redirs}
+               :command (let [f (command-fn r)]
+                          {:run :clj :redirs redirs :f (apply-to-cell f (rest argv))})
+               :clj-fn (let [f @(:var r)
+                             args (mapv read-arg (rest argv))
+                             fuse (when (empty? redirs) (std-resolve-fusion (:name r) args))]
+                         (merge {:run :clj :redirs redirs :f (apply-to-cell f args)} fuse))
+               :unknown (throw (ex-info (str (first argv) ": command not found") {:cmd (first argv) :exit 127}))))))))))
 
 (defn- file-lines [path]
   (value/reader-lines (value/stream-reader (FileInputStream. ^String (st/resolve-path path))) nil))
@@ -483,44 +582,87 @@
                        (recur (inc i) {:kind :value :value nil :exit (::exit v)})
                        (recur (inc i) {:kind :value :value v})))
             :clj (let [in-file (first (filter #(= 0 (first %)) (redirect-opens (:redirs stg))))
-                       ;; The input goes into a cell, never a local (take-input!).
-                       cell (volatile! nil)
-                       _ (do (vreset! cell (if in-file (file-lines (second in-file)) (source-value src to-close))) nil)
-                       v (if (and (nil? src) (contains? stg :form) (not in-file))
-                           (eval-form (:form stg))
-                           ((:f stg) cell))
-                       outr (first (filter #(#{1} (first %)) (redirect-opens (:redirs stg))))]
-                   (if outr
-                     (do (value/write-value! v (FileOutputStream. ^String (second outr) (not= 0 (bit-and (nth outr 2) px/O_APPEND))))
-                         (recur (inc i) {:kind :value :value nil}))
-                     (recur (inc i) {:kind :value :value v})))
-            :ext (let [[in-fd writer] (case (:kind src)
+                       ;; Pipeline transducer fusion: when consecutive :clj stages
+                       ;; carry :xf transducers (and optional terminal :sink) with
+                       ;; no redirections and non-nil upstream input, compose them
+                       ;; into a single pass without intermediate lazy seqs!
+                       fuse-xfs (when (and (some? src) (not in-file) (empty? (:redirs stg)) (:xf stg))
+                                  (loop [j i xfs []]
+                                    (if (< j n)
+                                      (let [s (nth plan j)]
+                                        (if (and (= :clj (:run s)) (empty? (:redirs s)) (:xf s))
+                                          (recur (inc j) (conj xfs (:xf s)))
+                                          [j xfs]))
+                                      [j xfs])))
+                       [next-j xfs] (or fuse-xfs [i nil])
+                       sink-stg (when (and xfs (< next-j n))
+                                  (let [s (nth plan next-j)]
+                                    (when (and (= :clj (:run s)) (empty? (:redirs s)) (:sink s)) s)))
+                       can-fuse? (and xfs (or sink-stg (> (count xfs) 1)))]
+                   (if can-fuse?
+                     (let [in (source-value src to-close)
+                           comp-xf (apply comp xfs)]
+                       (if (map? in)
+                         ;; Single map input (e.g. (sys) | select :host): fall back to normal stage fn.
+                         (let [cell (volatile! in)
+                               v ((:f stg) cell)]
+                           (recur (inc i) {:kind :value :value v}))
+                         (if sink-stg
+                           (recur (inc next-j) {:kind :value :value ((:sink sink-stg) comp-xf in)})
+                           (recur next-j {:kind :value :value (sequence comp-xf in)}))))
+                     (let [;; The input goes into a cell, never a local (take-input!).
+                           cell (volatile! nil)
+                           _ (do (vreset! cell (if in-file (file-lines (second in-file)) (source-value src to-close))) nil)
+                           v (if (and (nil? src) (contains? stg :form) (not in-file))
+                               (eval-form (:form stg))
+                               ((:f stg) cell))
+                           outr (first (filter #(#{1} (first %)) (redirect-opens (:redirs stg))))]
+                       (if outr
+                         (do (value/write-value! v (FileOutputStream. ^String (second outr) (not= 0 (bit-and (nth outr 2) px/O_APPEND))))
+                             (recur (inc i) {:kind :value :value nil}))
+                         (recur (inc i) {:kind :value :value v})))))
+            :ext (let [flat-ok? (and (ipc/flat-available?)
+                                     (ipc/flat-capable-cmd? (:argv stg) (merge @st/env (:env stg))))
+                       [in-fd writer] (case (:kind src)
                                         :fd [(:fd src) nil]
                                         :value (let [[r w] (px/pipe)] [r [(:value src) w]])
                                         [nil nil])
+                       data-memfd (when (and flat-ok? (= :value (:kind src)) (some? (:value src)))
+                                    (ipc/encode-memfd (:value src)))
                        capture? (or (not last?) (= mode :capture))
                        [out-r out-w] (when capture? (px/pipe))
+                       next-clj? (and (not last?) (= :clj (:run (nth plan (inc i)))))
+                       [flat-r flat-w] (when (and flat-ok? next-clj?) (px/pipe))
                        opens (redirect-opens (:redirs stg))
+                       ipc-env (cond-> (or (:env stg) {})
+                                 data-memfd (assoc "CLJSH_DATA_FD" "3")
+                                 flat-w (assoc "CLJSH_OUT_FD" "4"))
+                       close-from (cond flat-w 5 data-memfd 4 :else 3)
                        pid (try
                              (px/spawn! (:argv stg)
-                                        {:env (st/env-vector (:env stg))
+                                        {:env (st/env-vector ipc-env)
                                          :pgid (or @pgid 0)
                                          :tty (when (and fg-tty (nil? @pgid)) fg-tty)
                                          :cwd @st/cwd
+                                         :close-from close-from
                                          :dup2 (cond-> []
                                                  in-fd (conj [in-fd 0])
                                                  out-w (conj [out-w 1])
+                                                 data-memfd (conj [data-memfd 3])
+                                                 flat-w (conj [flat-w 4])
                                                  true (into (redirect-dups (:redirs stg))))
                                          :open opens})
                              (catch clojure.lang.ExceptionInfo e
-                               (doseq [fd (remove nil? [in-fd out-r out-w (second writer)])] (px/close fd))
+                               (doseq [fd (remove nil? [in-fd out-r out-w data-memfd flat-r flat-w (second writer)])] (px/close fd))
                                (throw (ex-info (ex-message e) (assoc (ex-data e) :exit 127)))))]
                    (when (nil? @pgid) (reset! pgid pid) (swap! st/current-pgids conj pid))
                    (swap! job #(-> % (update :pids conj pid) (assoc-in [:names pid] (str (fs/file-name (first (:argv stg)))))))
                    (when in-fd (px/close in-fd))
                    (when out-w (px/close out-w))
+                   (when data-memfd (px/close data-memfd))
+                   (when flat-w (px/close flat-w))
                    (when writer (writer-thread (first writer) (second writer)))
-                   (recur (inc i) (when capture? {:kind :fd :fd out-r})))))))))
+                   (recur (inc i) (when capture? (cond-> {:kind :fd :fd out-r} flat-r (assoc :flat-fd flat-r)))))))))))
 
 (defn run-line
   "Runs a parsed command line. emit is called with each value a pipeline

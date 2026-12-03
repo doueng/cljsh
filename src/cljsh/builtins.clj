@@ -32,6 +32,42 @@
        long? (assoc :user (.getName (.owner a)) :group (.getName (.group a)))
        (= type :link) (assoc :target (str (Files/readSymbolicLink p)))))))
 
+(defonce ^:private fastbb-dir-stat
+  (delay (when (find-ns 'fastbb.parallel) (resolve 'fastbb.parallel/dir-stat))))
+
+(defonce ^:private fastbb-du
+  (delay (when (find-ns 'fastbb.parallel) (resolve 'fastbb.parallel/du))))
+
+(defonce ^:private uid-names
+  (delay (into {} (for [l (str/split-lines (try (pslurp "/etc/passwd") (catch Exception _ "")))
+                        :let [[n _ uid] (str/split l #":")]
+                        :when (and uid (re-matches #"\d+" uid))]
+                    [(parse-long uid) n]))))
+
+(defonce ^:private gid-names
+  (delay (into {} (for [l (str/split-lines (try (pslurp "/etc/group") (catch Exception _ "")))
+                        :let [[n _ gid] (str/split l #":")]
+                        :when (and gid (re-matches #"\d+" gid))]
+                    [(parse-long gid) n]))))
+
+(defn- parallel-ls-entries [abs prefix all? long?]
+  (let [raw (@fastbb-dir-stat abs (boolean all?))
+        sorted (sort-by :name raw)
+        u-map (when long? @uid-names)
+        g-map (when long? @gid-names)]
+    (map (fn [m]
+           (let [nm (if prefix (str prefix (:name m)) (:name m))
+                 base {:name nm
+                       :type (:type m)
+                       :size (:size m)
+                       :modified (java.time.Instant/ofEpochMilli (long (:mtime-ms m)))
+                       :mode (:mode m)}]
+             (cond-> base
+               long? (assoc :user (get u-map (:uid m) (str (:uid m)))
+                            :group (get g-map (:gid m) (str (:gid m))))
+               (:target m) (assoc :target (:target m)))))
+         sorted)))
+
 (defn ls
   "Lists directories (default the working directory) as a lazy seq of maps,
   sorted by name. -a includes hidden files; -l adds :user :group. A
@@ -47,15 +83,15 @@
                     f (File. ^String abs)]
                 (cond
                   (.isDirectory f)
-                  (let [names (sort (cond->> (seq (.list f)) (not all?) (remove #(str/starts-with? % "."))))
-                        prefix (when (next paths) (str p "/"))]
-                    ;; Large folders stat in parallel chunks: pmap keeps the seq lazy,
-                    ;; reading only a few chunks ahead of what is used.
-                    (let [info (fn [n] (try (file-info (.toPath (File. f ^String n)) (str prefix n) long?)
-                                            (catch java.nio.file.NoSuchFileException _ nil)))]
-                      (if (< (count names) 2048)
-                        (keep info names)
-                        (mapcat identity (pmap #(doall (keep info %)) (partition-all 1024 names))))))
+                  (let [prefix (when (next paths) (str p "/"))]
+                    (if @fastbb-dir-stat
+                      (parallel-ls-entries abs prefix all? long?)
+                      (let [names (sort (cond->> (seq (.list f)) (not all?) (remove #(str/starts-with? % "."))))
+                            info (fn [n] (try (file-info (.toPath (File. f ^String n)) (str prefix n) long?)
+                                              (catch java.nio.file.NoSuchFileException _ nil)))]
+                        (if (< (count names) 2048)
+                          (keep info names)
+                          (mapcat identity (pmap #(doall (keep info %)) (partition-all 1024 names)))))))
                   (or (.exists f) (Files/isSymbolicLink (.toPath f))) [(file-info (.toPath f) p long?)]
                   :else (throw (ex-info (str "ls: no such file or directory: " p) {:path p})))))
             paths)))
@@ -75,29 +111,36 @@
 (def ^:private page-size 16384)
 (def ^:private clk-tck 100.0)
 
+(defonce ^:private native-proc-info
+  (delay (when (find-ns 'cljsh.native) (resolve 'cljsh.native/proc-info))))
+
 (defn proc-info
   "A map for the process with id pid, from /proc, or nil when it is gone."
   [pid]
   (swap! proc-reads inc)
-  (try
-    (let [stat (pslurp (str "/proc/" pid "/stat"))
-          l (str/index-of stat "(") r (str/last-index-of stat ")")
-          comm (subs stat (inc l) r)
-          f (str/split (subs stat (+ r 2)) #" ")
-          status (pslurp (str "/proc/" pid "/status"))
-          uid (second (re-find #"Uid:\s+(\d+)" status))
-          rss-kb (some-> (re-find #"VmRSS:\s+(\d+)" status) second parse-long)
-          cmdline (str/trim (str/replace (pslurp (str "/proc/" pid "/cmdline")) (char 0) \space))]
-      {:pid (parse-long pid)
-       :ppid (parse-long (nth f 1))
-       :name comm
-       :state (case (nth f 0) "R" :running "S" :sleeping "D" :disk "Z" :zombie "T" :stopped "t" :traced "I" :idle (keyword (nth f 0)))
-       :user (get @users uid uid)
-       :cpu-s (/ (+ (parse-long (nth f 11)) (parse-long (nth f 12))) clk-tck)
-       :mem (* 1024 (or rss-kb 0))
-       :threads (parse-long (nth f 17))
-       :command (if (str/blank? cmdline) (str "[" comm "]") cmdline)})
-    (catch java.io.IOException _ nil)))
+  (if-let [npi @native-proc-info]
+    (when-let [m (npi (str pid))]
+      (let [uid (:uid m)]
+        (-> m (dissoc :uid) (assoc :user (get @users uid uid)))))
+    (try
+      (let [stat (pslurp (str "/proc/" pid "/stat"))
+            l (str/index-of stat "(") r (str/last-index-of stat ")")
+            comm (subs stat (inc l) r)
+            f (str/split (subs stat (+ r 2)) #" ")
+            status (pslurp (str "/proc/" pid "/status"))
+            uid (second (re-find #"Uid:\s+(\d+)" status))
+            rss-kb (some-> (re-find #"VmRSS:\s+(\d+)" status) second parse-long)
+            cmdline (str/trim (str/replace (pslurp (str "/proc/" pid "/cmdline")) (char 0) \space))]
+        {:pid (parse-long pid)
+         :ppid (parse-long (nth f 1))
+         :name comm
+         :state (case (nth f 0) "R" :running "S" :sleeping "D" :disk "Z" :zombie "T" :stopped "t" :traced "I" :idle (keyword (nth f 0)))
+         :user (get @users uid uid)
+         :cpu-s (/ (+ (parse-long (nth f 11)) (parse-long (nth f 12))) clk-tck)
+         :mem (* 1024 (or rss-kb 0))
+         :threads (parse-long (nth f 17))
+         :command (if (str/blank? cmdline) (str "[" comm "]") cmdline)})
+      (catch java.io.IOException _ nil))))
 
 (defn ps
   "Processes as a lazy seq of maps (:pid :ppid :name :state :user :cpu-s :mem
@@ -178,13 +221,16 @@
     [@size @files]))
 
 (defn- tree-size
-  "walk-size of f, with f's own entries walked on several threads."
+  "walk-size of f, with f's own entries walked on several threads.
+  Uses fastbb.parallel/du native multi-core walk when running on fastbb."
   [^File f]
-  (if (and (.isDirectory f) (not (Files/isSymbolicLink (.toPath f))))
-    (reduce (fn [[s n] [s2 n2]] [(+ s s2) (+ n n2)])
-            [(.length f) 0]
-            (pmap #(walk-size (str f "/" %)) (or (seq (.list f)) [])))
-    (walk-size (str f))))
+  (if-let [native-du @fastbb-du]
+    (native-du (str f))
+    (if (and (.isDirectory f) (not (Files/isSymbolicLink (.toPath f))))
+      (reduce (fn [[s n] [s2 n2]] [(+ s s2) (+ n n2)])
+              [(.length f) 0]
+              (pmap #(walk-size (str f "/" %)) (or (seq (.list f)) [])))
+      (walk-size (str f)))))
 
 (defn du
   "Disk use: for each path (default each entry of the working directory),

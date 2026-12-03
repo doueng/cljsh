@@ -30,8 +30,8 @@
                     (scan-form t 0))
                 rest (when e (clojure.string/triml (subs t e)))]
             (if (and rest (re-find #"^(\||>|&&|<|&\s*$)" rest)) :shell :clj))
-          ;; *1, *2, *3 and *e alone: the REPL's last values.
-          (re-matches #"\*[123e]" t) :clj
+          ;; *1..*10 and *e alone: the REPL's output ring buffer and last error.
+          (re-matches #"\*(?:10|[1-9]|e)" t) :clj
           :else :shell)))
 
 ;; ---------------------------------------------------------------- scanning
@@ -82,10 +82,43 @@
 
 (defn- var-char? [c] (or (Character/isLetterOrDigit (char c)) (= c \_)))
 
+(defn- rewrite-unit-literals
+  "Quotes bare byte/duration unit literals (e.g. 10kb, 1.5mib, 5m, 2h) inside
+  Clojure forms outside strings so read-string accepts (> :size 10kb)."
+  [^String src]
+  (let [n (count src)
+        sb (StringBuilder.)]
+    (loop [i 0 q false]
+      (if (>= i n)
+        (str sb)
+        (let [c (.charAt src i)]
+          (cond
+            q (do (.append sb c)
+                  (if (and (= c \\) (< (inc i) n))
+                    (do (.append sb (.charAt src (inc i))) (recur (+ i 2) true))
+                    (recur (inc i) (not= c \"))))
+            (= c \") (do (.append sb c) (recur (inc i) true))
+            (and (Character/isDigit c)
+                 (or (zero? i)
+                     (let [p (.charAt src (dec i))]
+                       (or (Character/isWhitespace p) (#{\( \[ \{ \,} p)))))
+            (let [e (loop [k i]
+                      (if (and (< k n)
+                               (let [d (.charAt src k)]
+                                 (or (Character/isLetterOrDigit d) (= d \.))))
+                        (recur (inc k)) k))
+                  tok (subs src i e)]
+              (if (re-matches #"(?i)\d+(?:\.\d+)?(b|kb|mb|gb|tb|kib|mib|gib|tib|ms|s|m|h|d|w)" tok)
+                (do (.append sb "\"") (.append sb tok) (.append sb "\"") (recur e false))
+                (do (.append sb tok) (recur e false))))
+            :else (do (.append sb c) (recur (inc i) false))))))))
+
 (defn- read-clj [src at]
   (try (binding [*read-eval* false] (read-string src))
        (catch Exception e
-         (throw (ex-info (str "cannot read Clojure: " (ex-message e)) {:at at :src src})))))
+         (try (binding [*read-eval* false] (read-string (rewrite-unit-literals src)))
+              (catch Exception _
+                (throw (ex-info (str "cannot read Clojure: " (ex-message e)) {:at at :src src})))))))
 
 (defn tokenize
   "Splits a command line into tokens: {:word [part ...] :start i :end j} or
@@ -199,6 +232,28 @@
       (loop [ts toks words [] redirs [] assigns []]
         (if-let [t (first ts)]
           (cond
+            ;; Context-sensitive comparison operators inside `where :key > val` / `>=` / `<` / `<=`:
+            ;; when the stage starts with `where` and we have [where <key>], treat > and <
+            ;; (plus adjacent `=` for >= and <=) as operator words rather than redirections.
+            (and (#{:< :>} (:op t))
+                 (= 2 (count words))
+                 (empty? redirs)
+                 (= [{:lit "where"}] (first words)))
+            (let [op-str (name (:op t))
+                  nxt (second ts)
+                  first-part (first (:word nxt))
+                  adj-eq? (and (:word nxt) (= (:end t) (:start nxt))
+                               (:lit first-part) (clojure.string/starts-with? (:lit first-part) "="))]
+              (if adj-eq?
+                (let [rest-lit (subs (:lit first-part) 1)
+                      rem-word (cond-> (vec (rest (:word nxt)))
+                                 (not= "" rest-lit) (#(into [{:lit rest-lit}] %)))
+                      rem-ts (if (seq rem-word)
+                               (cons (assoc nxt :word rem-word :start (inc (:start nxt))) (nnext ts))
+                               (nnext ts))]
+                  (recur rem-ts (conj words [{:lit (str op-str "=")}]) redirs assigns))
+                (recur (next ts) (conj words [{:lit op-str}]) redirs assigns)))
+
             (#{:< :> :>> :&> :&>> :dup-word} (:op t))
             (let [target (second ts)]
               (when-not (:word target) (throw (ex-info (str "missing target for " (name (:op t))) {:at (:start t)})))

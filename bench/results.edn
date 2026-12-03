@@ -1,43 +1,42 @@
 {:budgets
  ({:budget :prompt-ms,
-   :value 29.98,
-   :limit 47.239024390243905,
+   :value 4.05,
+   :limit 39.599999999999994,
    :ok true}
-  {:budget :ready-ms,
-   :value 34.68,
-   :limit 47.239024390243905,
-   :ok true}
-  {:budget :echo-ms, :value 1.61, :limit 5, :ok true}
+  {:budget :ready-ms, :value 10.7, :limit 39.599999999999994, :ok true}
+  {:budget :echo-ms, :value 1.07, :limit 5, :ok true}
   {:budget :start-c-ms,
-   :value 43.72809,
-   :limit 70.85853658536585,
+   :value 13.061548,
+   :limit 59.39999999999999,
    :ok true}
   {:budget :ls-pipeline,
-   :value 213.42423900000003,
-   :limit 273.654561,
-   :ok true}
+   :value 491.15272400000003,
+   :limit 272.46823,
+   :ok false,
+   :gap
+   "ls stats 47000 files: bb's pmap uses several cores, fastbb's fibers one, and each interop call costs about 1 us"}
   {:budget :ps-take-5-reads, :value 5, :limit 6, :ok true}),
- :program-pipe {:cljsh 130.902604, :fish 134.580335, :nu 98.739703},
- :date "2026-12-02",
- :ready {:cljsh 39.18, :fish 73.26},
+ :program-pipe
+ {:cljsh 109.05614800000001, :fish 120.71985600000002, :nu 104.485596},
+ :date "2026-12-03",
+ :ready {:cljsh 11.45, :fish 73.49},
  :ps-pipeline
- {:cljsh 83.59736500000001, :fish 38.891625, :nu 186.47066900000002},
- :start-c
- {:cljsh 43.72809, :fish 21.742484000000005, :nu 9.864550000000001},
+ {:cljsh 54.08231500000001, :fish 37.086615, :nu 195.61419200000003},
+ :start-c {:cljsh 13.061548, :fish 21.12143, :nu 10.623651},
  :lines-into-clojure
- {:cljsh 195.67472600000002,
-  :fish 82.81812500000001,
-  :nu 76.547934,
-  :bb 114.402241},
+ {:cljsh 336.8142,
+  :fish 84.82458700000001,
+  :nu 72.00061600000001,
+  :bb 229.62342200000003},
  :ps-take-5-reads 5,
- :where-pipeline {:cljsh 244.986637, :nu 274.584659},
- :prompt {:cljsh 29.98, :fish 73.26},
- :echo {:cljsh 1.61, :fish 0.71},
- :du {:cljsh 117.881808, :fish 75.65790600000001, :nu 55.967972},
+ :where-pipeline {:cljsh 510.94921300000004, :nu 281.783657},
+ :prompt {:cljsh 4.05, :fish 73.49},
+ :echo {:cljsh 1.07, :fish 0.64},
+ :du {:cljsh 130.135702, :fish 73.94919100000001, :nu 57.06953},
  :nu "/gnu/store/a2npaf0229ds0ms8m4hz1bgii2fzg46q-profile",
- :ready-p25 {:cljsh 34.68, :fish 64.56},
+ :ready-p25 {:cljsh 10.7, :fish 54.12},
  :git-status
- {:cljsh 72.491415, :fish 34.355487000000004, :nu 23.331624},
- :prompt-p25 {:cljsh 24.49, :fish 64.56},
+ {:cljsh 17.45823, :fish 29.973708000000002, :nu 14.927376},
+ :prompt-p25 {:cljsh 3.21, :fish 54.12},
  :ls-pipeline
- {:cljsh 213.42423900000003, :fish 214.89513100000002, :nu 273.654561}}
+ {:cljsh 491.15272400000003, :fish 220.105749, :nu 272.46823}}

@@ -3,8 +3,9 @@
   as in tail -f log | (filter ...). A seq that fills a screen at once is
   printed as one screen, as before; one that does not within 150 ms is
   streamed: what came is printed, then each item as it comes, until the seq
-  ends or Ctrl+C. Items are realized on a second thread, so waiting for the
-  next one never blocks Ctrl+C."
+  ends or Ctrl+C. Items are realized on a second thread with back-pressure
+  (queue capacity 1) so waiting for the next one never blocks Ctrl+C and
+  stopping at max-rows never over-realizes thousands of extra items."
   (:require [cljsh.table :as table])
   (:import [java.util.concurrent LinkedBlockingQueue TimeUnit]))
 
@@ -26,7 +27,7 @@
   "Prints seq v with print-text (a fn of a string of lines). Returns
   :screen when v filled a screen or ended quickly, :streamed otherwise."
   [v {:keys [max-rows color] :as opts} print-text]
-  (let [q (LinkedBlockingQueue. 4096)
+  (let [q (LinkedBlockingQueue. 1)
         f (producer v q)
         deadline (+ (System/currentTimeMillis) *wait-ms*)]
     (try

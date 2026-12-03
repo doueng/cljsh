@@ -19,13 +19,16 @@
 (def ^:private ISIG 0x1) (def ^:private ICANON 0x2) (def ^:private ECHO 0x8) (def ^:private IEXTEN 0x8000)
 
 (defonce ^:private raw-attrs (atom nil))
+(defonce ^:private saved-attrs (atom nil))
 
 (defn raw!
   "Raw mode for editing: bytes one at a time, no echo, no signals from
   Ctrl+C, Ctrl+Z or Ctrl+\\, no flow control, CR not turned into NL. Output
   processing stays on."
   []
-  (let [t (or @raw-attrs (reset! raw-attrs (ffi/alloc (ffi/global-arena) 64)))]
+  (let [s (or @saved-attrs (reset! saved-attrs (ffi/alloc (ffi/global-arena) 64)))
+        _ (c "tcgetattr" [:int :pointer] :int 0 s)
+        t (or @raw-attrs (reset! raw-attrs (ffi/alloc (ffi/global-arena) 64)))]
     (when (zero? (c "tcgetattr" [:int :pointer] :int 0 t))
       (ffi/write t :int (bit-and-not (ffi/read t :int 0) (bit-or ICRNL INLCR IXON)) 0)
       (ffi/write t :int (bit-and-not (ffi/read t :int 12) (bit-or ISIG ICANON ECHO IEXTEN)) 12)
@@ -34,17 +37,30 @@
         (ffi/write t :int (-> cc (bit-and-not 0xffff0000) (bit-or (bit-shift-left 1 24))) 20))
       (c "tcsetattr" [:int :int :pointer] :int 0 0 t))))
 
+(defn restore!
+  "Restores the terminal attributes captured before raw!."
+  []
+  (when-let [s @saved-attrs]
+    (c "tcsetattr" [:int :int :pointer] :int 0 0 s)))
+
 (def ^:private TIOCGWINSZ 0x5413)
+
+(defonce ^:private native-term-size
+  (delay (when (find-ns 'cljsh.native) (resolve 'cljsh.native/term-size))))
 
 (defn size
   "[columns rows] of the terminal on fd 0, or of $COLUMNS and $LINES, or 80x24."
   []
-  (let [ws (ffi/alloc (ffi/global-arena) 8)
-        [rows cols] (when (zero? (c "ioctl" [:int :long :pointer] :int 0 TIOCGWINSZ ws))
-                      (let [v (ffi/read ws :int 0)] [(bit-and v 0xffff) (bit-and (bit-shift-right v 16) 0xffff)]))
-        env (fn [k d] (or (some-> (get @st/env k) parse-long) d))]
-    [(if (and cols (pos? cols)) cols (env "COLUMNS" 80))
-     (if (and rows (pos? rows)) rows (env "LINES" 24))]))
+  (let [env (fn [k d] (or (some-> (get @st/env k) parse-long) d))]
+    (if-let [nts @native-term-size]
+      (let [[cols rows] (nts)]
+        [(if (pos? cols) cols (env "COLUMNS" 80))
+         (if (pos? rows) rows (env "LINES" 24))])
+      (let [ws (ffi/alloc (ffi/global-arena) 8)
+            [rows cols] (when (zero? (c "ioctl" [:int :long :pointer] :int 0 TIOCGWINSZ ws))
+                          (let [v (ffi/read ws :int 0)] [(bit-and v 0xffff) (bit-and (bit-shift-right v 16) 0xffff)]))]
+        [(if (and cols (pos? cols)) cols (env "COLUMNS" 80))
+         (if (and rows (pos? rows)) rows (env "LINES" 24))]))))
 
 (defn width [] (first (size)))
 

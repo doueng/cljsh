@@ -22,9 +22,10 @@
     (if (and (seq? v) (instance? clojure.lang.IPending v))
       ((requiring-resolve 'cljsh.stream/print-seq!) v opts out)
       (some-> ((requiring-resolve 'cljsh.table/render) v opts) out))
-    (let [u (the-ns 'user)]
-      (intern u '*3 @(ns-resolve u '*2))
-      (intern u '*2 @(ns-resolve u '*1))
+    (let [u (the-ns 'user)
+          slots '[*1 *2 *3 *4 *5 *6 *7 *8 *9 *10]]
+      (doseq [[dst src] (partition 2 1 (reverse slots))]
+        (intern u dst (some-> (ns-resolve u src) deref)))
       (intern u '*1 v))))
 
 (defn print-error

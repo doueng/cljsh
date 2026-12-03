@@ -25,12 +25,19 @@
 (def ^:private hangup-jobs! (lazy cljsh.exec/hangup-jobs!))
 (def ^:private history-lines (lazy cljsh.history/lines))
 (def ^:private history-add! (lazy cljsh.history/add!))
+(def ^:private history-record! (lazy cljsh.history/record!))
+(def ^:private history-rich (lazy cljsh.history/rich-entries))
+(def ^:private history-search (lazy cljsh.history/search))
+(def ^:private highlight-spans (lazy cljsh.highlight/spans))
+(def ^:private highlight-schema-hint (lazy cljsh.highlight/schema-hint))
+(def ^:private preview-lines (lazy cljsh.preview/preview-lines))
+(def ^:private explore-val (lazy cljsh.explore/explore))
 
 (defn preload!
   "Loads everything the first line needs, off the main thread."
   []
   (reset! preloaded (future (try (require 'cljsh.run 'cljsh.complete 'cljsh.table 'cljsh.edit 'cljsh.vi
-                                          'cljsh.history 'cljsh.guixenv)
+                                          'cljsh.history 'cljsh.highlight 'cljsh.preview 'cljsh.guixenv)
                                  ;; Before the first line runs: the Guix session's
                                  ;; variables when started from a stripped env.
                                  ((resolve 'cljsh.guixenv/load!) st/env)
@@ -62,7 +69,7 @@
       {:nrepl-port port})))
 
 (defn history-table []
-  (map-indexed (fn [i l] {:index i :command l}) (history-lines)))
+  (history-rich))
 
 (def ^:private print-value (lazy cljsh.run/print-value))
 (def ^:private print-error (lazy cljsh.run/print-error))
@@ -128,6 +135,25 @@
 
 (defn- history-now [] (when (some-> @preloaded realized?) (history-lines)))
 
+(defn- explore-in-prompt!
+  "Alt+E: opens the interactive TUI explorer on *1; if the user yanks an
+  access path with `y`, inserts it at the cursor."
+  [es]
+  (let [v (some-> (ns-resolve (the-ns 'user) '*1) deref)]
+    (if (nil? v)
+      es
+      (do
+        (term/emit! cursor-command)
+        (prompt/restore-tty!)
+        (let [yanked (try (explore-val v) (catch Throwable _ nil))]
+          (term/raw!)
+          (term/emit! cursor-insert)
+          (if (and (string? yanked) (seq yanked))
+            (let [{:keys [buf cur]} es
+                  nb (str (subs buf 0 cur) yanked (subs buf cur))]
+              (assoc es :buf nb :cur (+ cur (count yanked)) :yank nil :hist nil :tok nil :arg nil))
+            es))))))
+
 (defn- context
   "The editor's context: its functions and key lookups (cljsh.editor/handle)."
   [tries]
@@ -138,10 +164,18 @@
    :incomplete? incomplete?
    :history history-lines
    :history-now history-now
+   :search-fn (fn [pat] (history-search pat @st/cwd))
+   :spans (fn [buf cur] (when (some-> @preloaded realized?) (highlight-spans buf cur)))
+   :schema-hint (fn [buf cur] (when (some-> @preloaded realized?) (highlight-schema-hint buf cur)))
+   :preview (fn [buf width] (when (some-> @preloaded realized?) (preview-lines buf width)))
    :complete complete
    :edit-state edit-state
    :tries tries
-   :effect (fn [fx es] (case fx :edit-in-editor (edit-in-editor! es) es))})
+   :effect (fn [fx es]
+             (case fx
+               :edit-in-editor (edit-in-editor! es)
+               :explore (explore-in-prompt! es)
+               es))})
 
 (defn- keymap-tries
   "Insert and normal mode's key lookups from the keymap (cljsh.keymap),
@@ -187,13 +221,22 @@
           (do
             (term/emit! cursor-command)
             (reset! ran? (not (str/blank? line)))
-            (history-add! line)
-            (let [res (run-guarded line)]
+            (let [t0 (System/currentTimeMillis)
+                  cwd-before @st/cwd
+                  res (run-guarded line)
+                  dur (- (System/currentTimeMillis) t0)
+                  exit-code (cond
+                              (and (instance? clojure.lang.ExceptionInfo res) (contains? (ex-data res) :cljsh/exit))
+                              (:cljsh/exit (ex-data res))
+                              (instance? Throwable res)
+                              (or (:exit (ex-data res)) (when (instance? InterruptedException res) 130) 1)
+                              :else (or @st/last-exit 0))]
+              (history-record! line {:cwd cwd-before :exit exit-code :duration-ms dur :started-at t0})
               (cond
                 (and (instance? clojure.lang.ExceptionInfo res) (contains? (ex-data res) :cljsh/exit))
                 (do (hangup-jobs!) (:cljsh/exit (ex-data res)))
                 (instance? Throwable res)
                 (do (print-error res line)
-                    (reset! st/last-exit (or (:exit (ex-data res)) (when (instance? InterruptedException res) 130) 1))
+                    (reset! st/last-exit exit-code)
                     (recur))
                 :else (recur)))))))))

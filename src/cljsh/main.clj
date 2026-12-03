@@ -18,7 +18,7 @@
              '[clojure.string :as str]
              '[clojure.set :as set]
              '[clojure.pprint :refer [pprint]])
-    (doseq [s '[*1 *2 *3 *e]] (intern *ns* s nil))))
+    (doseq [s '[*1 *2 *3 *4 *5 *6 *7 *8 *9 *10 *e]] (intern *ns* s nil))))
 
 (defn config-file [] (str (or (get @st/env "XDG_CONFIG_HOME") (str (st/home) "/.config")) "/cljsh/init.clj"))
 
@@ -105,6 +105,10 @@
          (finally ((pv 'restore-tty!))))))
 
 (defn -main [& args]
+  ;; Refresh env and cwd from the live OS process (essential when cljsh
+  ;; namespaces were baked into a static fastbb core image).
+  (reset! st/env (into (sorted-map) (System/getenv)))
+  (reset! st/cwd (System/getProperty "user.dir"))
   (when (seq args) (setup-user-ns!))
   (let [code (case (first args)
                ("-v" "--version") (do (println "cljsh" version) 0)

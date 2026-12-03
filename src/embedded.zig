@@ -1,0 +1,43 @@
+//! Embedded cljsh Clojure sources and keymap resource for the static binary.
+pub const keymap_edn = @embedFile("cljsh/keymap.edn");
+
+pub const Lib = struct { name: []const u8, src: []const u8 };
+
+pub const libs = [_]Lib{
+    .{ .name = "cljsh.state", .src = @embedFile("cljsh/state.clj") },
+    .{ .name = "cljsh.width", .src = @embedFile("cljsh/width.clj") },
+    .{ .name = "cljsh.posix", .src = @embedFile("cljsh/posix.clj") },
+    .{ .name = "cljsh.term", .src = @embedFile("cljsh/term.clj") },
+    .{ .name = "cljsh.screen", .src = @embedFile("cljsh/screen.clj") },
+    .{ .name = "cljsh.parse", .src = @embedFile("cljsh/parse.clj") },
+    .{ .name = "cljsh.parinfer", .src = @embedFile("cljsh/parinfer.clj") },
+    .{ .name = "cljsh.value", .src = @embedFile("cljsh/value.clj") },
+    .{ .name = "cljsh.table", .src = @embedFile("cljsh/table.clj") },
+    .{ .name = "cljsh.stream", .src = @embedFile("cljsh/stream.clj") },
+    .{ .name = "cljsh.dirs", .src = @embedFile("cljsh/dirs.clj") },
+    .{ .name = "cljsh.ipc", .src = @embedFile("cljsh/ipc.clj") },
+    .{ .name = "cljsh.std", .src = @embedFile("cljsh/std.clj") },
+    .{ .name = "cljsh.parsers", .src = @embedFile("cljsh/parsers.clj") },
+    .{ .name = "cljsh.builtins", .src = @embedFile("cljsh/builtins.clj") },
+    .{ .name = "cljsh.exec", .src = @embedFile("cljsh/exec.clj") },
+    .{ .name = "cljsh.complete", .src = @embedFile("cljsh/complete.clj") },
+    .{ .name = "cljsh.highlight", .src = @embedFile("cljsh/highlight.clj") },
+    .{ .name = "cljsh.preview", .src = @embedFile("cljsh/preview.clj") },
+    .{ .name = "cljsh.explore", .src = @embedFile("cljsh/explore.clj") },
+    .{ .name = "cljsh.history", .src = @embedFile("cljsh/history.clj") },
+    .{ .name = "cljsh.errors", .src = @embedFile("cljsh/errors.clj") },
+    .{ .name = "cljsh.help", .src = @embedFile("cljsh/help.clj") },
+    .{ .name = "cljsh.api", .src = @embedFile("cljsh/api.clj") },
+    .{ .name = "cljsh.keys", .src = @embedFile("cljsh/keys.clj") },
+    .{ .name = "cljsh.keymap", .src = @embedFile("cljsh/keymap.clj") },
+    .{ .name = "cljsh.keycache", .src = @embedFile("cljsh/keycache.clj") },
+    .{ .name = "cljsh.edit", .src = @embedFile("cljsh/edit.clj") },
+    .{ .name = "cljsh.vi", .src = @embedFile("cljsh/vi.clj") },
+    .{ .name = "cljsh.editor", .src = @embedFile("cljsh/editor.clj") },
+    .{ .name = "cljsh.prompt", .src = @embedFile("cljsh/prompt.clj") },
+    .{ .name = "cljsh.resume", .src = @embedFile("cljsh/resume.clj") },
+    .{ .name = "cljsh.guixenv", .src = @embedFile("cljsh/guixenv.clj") },
+    .{ .name = "cljsh.run", .src = @embedFile("cljsh/run.clj") },
+    .{ .name = "cljsh.repl", .src = @embedFile("cljsh/repl.clj") },
+    .{ .name = "cljsh.main", .src = @embedFile("cljsh/main.clj") },
+};

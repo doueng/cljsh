@@ -1,5 +1,7 @@
 bench/.nu-path
 test/rex_session.screen.txt
 __pycache__/
+.zig-cache/
+build/
 # Your own paths for the checks (see local.example.edn).
 local.edn

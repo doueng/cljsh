@@ -18,6 +18,7 @@
          "git-status" 'cljsh.builtins/git-status "jj-status" 'cljsh.builtins/jj-status
          "jj-log" 'cljsh.builtins/jj-log "services" 'cljsh.builtins/services
          "which" 'cljsh.builtins/which
+         "explore" 'cljsh.explore/explore
          "describe" 'cljsh.help/describe "help" 'cljsh.help/help}))
 (defonce tty (atom nil))          ; terminal fd when interactive, else nil
 (defonce shell-pgid (atom nil))

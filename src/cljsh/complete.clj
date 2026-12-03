@@ -64,7 +64,7 @@
    "du" [:path :size :files]
    "env" [:name :value] "env-table" [:name :value]
    "jobs" [:job :state :pgid :command]
-   "history" [:index :command]
+   "history" [:index :command :cwd :exit :duration-ms :started-at]
    "alias" [:alias :expands-to]
    "git-status" [:path :staged :worktree :from]
    "jj-status" [:path :status :from]
@@ -72,6 +72,7 @@
    "services" [:service :state]
    "which" [:name :kind :path]
    "sys" [:host :kernel :uptime-s :mem-total :mem-available :swap-used :load]
+   "stats" [:count :sum :mean :min :median :max]
    "count-by" [:value :count] "enumerate" [:index :item] "transpose" [:key :value]
    "help" [:name :kind :doc]})
 
@@ -90,54 +91,127 @@
   "Clojure stages that pass rows through with the same keys."
   #{"filter" "remove" "sort-by" "sort" "take" "drop" "take-while" "drop-while" "take-last"
     "drop-last" "reverse" "distinct" "dedupe" "shuffle" "first" "last" "second" "rand-nth"
-    "where" "sort-desc" "uniq" "uniq-by" "top" "find-text" "compact" "default" "select" "reject"
-    "insert" "update-col" "vec" "doall"})
+    "where" "?" "sort-desc" "uniq" "uniq-by" "top" "find-text" "compact" "default"
+    "update-col" "vec" "doall"})
 
-(defn- stage-keys
-  "Keys of what a stage's text produces, or :same when it passes its input
-  through, or nil when unknown."
-  [^String text]
+(defonce ^:private file-schema-cache (atom {}))
+
+(defn- peek-file-keys
+  "Peeks the first 4 KB of a .csv/.tsv/.json/.jsonl file to infer its schema
+  keys for Tab completion and live schema hints, cached by [path mtime]."
+  [raw-path]
+  (when (string? raw-path)
+    (let [clean (str/replace raw-path #"^['\"]|['\"]$" "")
+          path (st/resolve-path clean)
+          f (java.io.File. ^String path)]
+      (when (and (.isFile f) (.canRead f))
+        (let [k [path (.lastModified f)]]
+          (if-let [hit (find @file-schema-cache k)]
+            (val hit)
+            (let [ext (some-> (re-find #"\.([^./]+)$" clean) second str/lower-case)
+                  res (try
+                        (with-open [in (java.io.FileInputStream. f)]
+                          (let [buf (byte-array 4096)
+                                n (.read in buf)]
+                            (when (pos? n)
+                              (let [head (String. buf 0 n "UTF-8")]
+                                (case ext
+                                  ("csv" "tsv")
+                                  (let [sep (if (= ext "tsv") #"\t" #",")
+                                        line1 (first (str/split-lines head))]
+                                    (when line1
+                                      (mapv (comp keyword #(str/replace (str/lower-case (str/trim %)) #"\s+" "-")
+                                                  #(str/replace % #"^\"|\"$" ""))
+                                            (str/split line1 sep))))
+                                  ("json" "jsonl")
+                                  (let [ks (distinct (map (comp keyword second)
+                                                          (re-seq #"\"([A-Za-z_][A-Za-z0-9_.-]*)\"\s*:" head)))]
+                                    (when (seq ks) (vec (take 24 ks))))
+                                  nil)))))
+                        (catch Exception _ nil))]
+              (swap! file-schema-cache assoc k res)
+              res)))))))
+
+(defn- cmd-schema-meta
+  "Reads :cljsh/schema metadata from a user-defined defcmd if present."
+  [name]
+  (when-let [c (get @st/commands name)]
+    (or (:cljsh/schema (meta c))
+        (when (symbol? c) (some-> (resolve c) meta :cljsh/schema)))))
+
+(defn- extract-kws [ws]
+  (vec (keep #(when (re-matches #":[\w.*+!?<>=-]+" %) (keyword (subs % 1))) ws)))
+
+(defn- propagate-stage
+  "Algebraic schema transfer function: given the schema flowing into a stage
+  (a vector of keywords or nil), returns the schema flowing out of that stage."
+  [in-schema ^String text]
   (let [t (str/trim text)
         [_ form-head] (re-find #"^#?\(\s*([^\s()\[\]{}]+)" t)
-        [w1 w2] (str/split t #"\s+")]
-    (cond form-head (if (row-preserving form-head) :same (get command-keys form-head))
-          (= w1 "parse") (get parse-keys w2)
-          (row-preserving w1) :same
-          :else (get command-keys (str/replace (str w1) #"^\^" "")))))
+        ws (if (str/blank? t) [] (str/split t #"\s+"))
+        [w1 w2 & wmore] ws
+        head (or form-head (str/replace (str w1) #"^\^" ""))
+        kw-args (if form-head
+                  (mapv (comp keyword second) (re-seq #":([\w.*+!?<>=-]+)" t))
+                  (extract-kws (rest ws)))]
+    (case head
+      "select" (if (seq kw-args) kw-args in-schema)
+      "reject" (if (and in-schema (seq kw-args))
+                 (let [drop-set (set kw-args)] (vec (remove drop-set in-schema)))
+                 in-schema)
+      "rename" (if (and in-schema (>= (count kw-args) 2))
+                 (let [[from to] kw-args]
+                   (mapv #(if (= % from) to %) in-schema))
+                 in-schema)
+      "insert" (if (seq kw-args)
+                 (let [k (first kw-args)]
+                   (if in-schema
+                     (if (some #{k} in-schema) in-schema (conj (vec in-schema) k))
+                     [k]))
+                 in-schema)
+      "open" (peek-file-keys w2)
+      "parse" (get parse-keys w2)
+      ("count-by" "enumerate" "transpose" "stats") (get command-keys head)
+      (cond
+        (row-preserving head) in-schema
+        (get command-keys head) (get command-keys head)
+        (cmd-schema-meta head) (cmd-schema-meta head)
+        (and (nil? form-head) w1 (str/starts-with? w1 ":")) nil
+        :else nil))))
 
-(defn- top-level-pipes
+(defn top-level-pipes
   "Offsets of the | that split line's stages before i, outside quotes and forms."
   [^String line i]
-  (loop [k 0 depth 0 q nil acc []]
-    (if (>= k i)
-      acc
-      (let [c (.charAt line k)]
-        (cond q (recur (inc k) depth (cond (= c \\) (do nil q) (= c q) nil :else q) acc)
-              (#{\' \"} c) (recur (inc k) depth c acc)
-              (#{\( \[ \{} c) (recur (inc k) (inc depth) q acc)
-              (#{\) \] \}} c) (recur (inc k) (max 0 (dec depth)) q acc)
-              (and (= c \|) (zero? depth) (not= \| (get line (inc k))) (not= \| (get line (dec k))))
-              (recur (inc k) depth q (conj acc k))
-              :else (recur (inc k) depth q acc))))))
+  (let [lim (min i (count line))]
+    (loop [k 0 depth 0 q nil acc []]
+      (if (>= k lim)
+        acc
+        (let [c (.charAt line k)]
+          (cond
+            q (cond
+                (= c \\) (recur (+ k 2) depth q acc)
+                (= c q) (recur (inc k) depth nil acc)
+                :else (recur (inc k) depth q acc))
+            (#{\' \"} c) (recur (inc k) depth c acc)
+            (#{\( \[ \{} c) (recur (inc k) (inc depth) q acc)
+            (#{\) \] \}} c) (recur (inc k) (max 0 (dec depth)) q acc)
+            (and (= c \|) (zero? depth) (not= \| (get line (inc k))) (not= \| (get line (dec k))))
+            (recur (inc k) depth q (conj acc k))
+            :else (recur (inc k) depth q acc)))))))
 
 (defn input-keys
-  "Keys of the maps flowing into the place at i in line, from the data
-  commands before it, nil when unknown. In a command line: walk back over
-  the stages before the current one; in Clojure: the last data command
-  called before i, as in (->> (ps) (filter #(> (:mem %) ...)))."
+  "Keys of the maps flowing into the place at i in line, computed via
+  algebraic schema propagation through every stage before the current one."
   [^String line i]
   (if (= :clj (parse/classify line))
     (let [before (subs line 0 (min i (count line)))
           calls (re-seq #"\(\s*([a-z][\w-]*)[\s)]" before)]
-      (some (fn [[_ n]] (get command-keys n)) (reverse calls)))
-    (let [pipes (top-level-pipes line i)
-          bounds (map vector (cons -1 pipes) (concat pipes [i]))
-          stages (mapv (fn [[a b]] (subs line (inc a) b)) bounds)]
-      (loop [k (- (count stages) 2)]
-        (when (>= k 0)
-          (let [r (stage-keys (stages k))]
-            (cond (= :same r) (recur (dec k))
-                  :else r)))))))
+      (some (fn [[_ n]] (or (get command-keys n) (cmd-schema-meta n))) (reverse calls)))
+    (let [pipes (top-level-pipes line i)]
+      (when (seq pipes)
+        (let [bounds (map vector (cons -1 pipes) (concat pipes [i]))
+              stages (mapv (fn [[a b]] (subs line (inc a) b)) bounds)]
+          (reduce propagate-stage nil (butlast stages)))))))
 
 ;; ------------------------------------------------------------ arguments
 

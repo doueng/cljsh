@@ -18,7 +18,11 @@
 (defn user-file []
   (str (or (get @st/env "XDG_CONFIG_HOME") (str (st/home) "/.config")) "/cljsh/keymap.edn"))
 
-(defn defaults [] (edn/read-string (slurp (io/resource "cljsh/keymap.edn"))))
+(defn defaults []
+  (edn/read-string
+   (or (some-> (io/resource "cljsh/keymap.edn") slurp)
+       (when-let [v (and (find-ns 'cljsh.native) (resolve 'cljsh.native/keymap-edn))]
+         (@v)))))
 
 (defn merge-keymaps
   "m2 over m1: the tables by key, a nil value removing the key."

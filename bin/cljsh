@@ -1,5 +1,9 @@
 #!/usr/bin/env bash
-# cljsh launcher: runs cljsh.main under bb with this checkout's src.
+# cljsh launcher: runs the native embedded build/cljsh binary when present
+# (unless CLJSH_USE_BB=1), else runs cljsh.main under bb with this checkout's src.
 here="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
+if [ -z "${CLJSH_USE_BB:-}" ] && [ -x "$here/build/cljsh" ]; then
+  exec -a cljsh "$here/build/cljsh" "$@"
+fi
 # argv[0] cljsh: Rex resumes a pane's program only when its name matches.
 exec -a cljsh bb -cp "$here/src" -m cljsh.main "$@"

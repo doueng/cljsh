@@ -34,10 +34,11 @@
               (apply (requiring-resolve '~(symbol "cljsh.std" (name n))) args#)))))
 
 (lazy-std where select reject column columns sort-desc top uniq uniq-by count-by group-rows sum avg stats
-          rename insert update-col compact enumerate find-text transpose length each default flatten-rows window)
+          rename insert update-col compact enumerate find-text transpose length each default flatten-rows window ago)
 
 (lazy-fn help cljsh.help/help "(help), (help \"where\"), (help \"commands\"): the rules, one doc, or all commands.")
 (lazy-fn describe cljsh.help/describe "What a value is: (describe (ls)) gives \"lazy seq of 23 maps {:name string, ...}\".")
+(lazy-fn explore cljsh.explore/explore "Interactive TUI explorer for structured values (defaults to *1). Also bound to Alt+E.")
 
 (defn sh
   "Runs a command line and returns its stdout as a string. Throws on a

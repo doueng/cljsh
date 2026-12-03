@@ -46,7 +46,9 @@
    "\u001b[H" :beginning-of-line "\u001bOH" :beginning-of-line "\u001b[1~" :beginning-of-line
    "\u001b[F" :end-of-line "\u001bOF" :end-of-line "\u001b[4~" :end-of-line
    "\u001b[3~" :delete-char
-   "\u001f" :undo})
+   "\u001f" :undo
+   "\u001bp" :toggle-preview
+   "\u001be" :explore})
 
 (def ^:private base-normal
   {"\r" :enter "\n" :enter
@@ -84,7 +86,7 @@
   "The editor's state for a new line: cljsh.edit's state, the mode, the
   undo list, and no menu, search or completion under way."
   [edit-state]
-  (assoc edit-state :mode :insert :undo [] :comp nil :search nil))
+  (assoc edit-state :mode :insert :undo [] :comp nil :search nil :preview? false))
 
 (defn- set-text
   "buf and cur set as typing does: any yank, history or token cycle ends."
@@ -144,17 +146,27 @@
   widens, Ctrl+G or Escape gives the line back, Enter runs the match, and
   any other key takes the match and acts."
   [es [kind v :as key] ctx handle]
-  (let [{:keys [pat idx hit saved]} (:search es)
+  (let [{:keys [pat idx hit saved matches]} (:search es)
         hist ((:history ctx))
-        show (fn [es pat from]
-               (let [[i l] (search-step hist pat from)]
-                 (if l
-                   (assoc (set-text es l (or (str/index-of l pat) 0)) :search {:pat pat :idx i :hit l :saved saved})
-                   (assoc-in es [:search :pat] pat))))]
+        sfn (:search-fn ctx)
+        show (fn [es pat from fresh?]
+               (if (and sfn (not (str/blank? pat)))
+                 (let [ms (if fresh? (vec (sfn pat)) (or matches (vec (sfn pat))))
+                       pos (if fresh? 0 (inc (or idx -1)))
+                       l (when (< pos (count ms)) (nth ms pos))]
+                   (if l
+                     (assoc (set-text es l (or (str/index-of l pat) 0))
+                            :search {:pat pat :idx pos :hit l :saved saved :matches ms})
+                     (assoc-in es [:search :pat] pat)))
+                 (let [[i l] (search-step hist pat from)]
+                   (if l
+                     (assoc (set-text es l (or (str/index-of l pat) 0))
+                            :search {:pat pat :idx i :hit l :saved saved :matches nil})
+                     (assoc-in es [:search :pat] pat)))))]
     (cond
-      (= kind :text) (show es (str pat v) (if hit (inc idx) (count hist)))
-      (= v :search-backward) (show es pat (or idx (count hist)))
-      (= v :backward-delete-char) (show es (subs pat 0 (max 0 (dec (count pat)))) (count hist))
+      (= kind :text) (show es (str pat v) (if hit (inc (or idx 0)) (count hist)) true)
+      (= v :search-backward) (show es pat (or idx (count hist)) false)
+      (= v :backward-delete-char) (show es (subs pat 0 (max 0 (dec (count pat)))) (count hist) true)
       (#{:cancel :vi-cmd-mode :nothing} v) (assoc (set-text es (first saved) (second saved)) :search nil)
       (= kind :ignore) (assoc (set-text es (first saved) (second saved)) :search nil)
       :else (handle (assoc es :search nil :cur (count (:buf es))) key ctx))))
@@ -202,7 +214,8 @@
                :nextd-if-empty (if (empty? (:buf es)) (assoc es :buf "nextd" :cur 5 :done [:accept "nextd"]) (complete es ctx))
                :search-backward (let [es (assoc es :search {:pat "" :idx nil :hit nil :saved [(:buf es) (:cur es)]})]
                                   es)
-               (:clear-screen :edit-in-editor) (assoc es :fx [v])
+               :toggle-preview (update es :preview? not)
+               (:clear-screen :edit-in-editor :explore) (assoc es :fx [v])
                ;; Forward at the end of the line takes the autosuggestion.
                (:forward-char :end-of-line)
                (let [{:keys [buf cur]} es
@@ -222,19 +235,30 @@
 
 (defn view
   "What screen/render draws for state es."
-  [es {:keys [prompt width spans history-now]}]
-  (let [{:keys [buf cur comp search mode done]} es
+  [es {:keys [prompt width spans schema-hint preview history-now]}]
+  (let [{:keys [buf cur comp search mode done preview?]} es
         hist (when history-now (history-now))
         sug (when (and (not done) (not search) (= mode :insert) (= cur (count buf)) (seq hist))
-              (suggestion buf hist))]
+              (suggestion buf hist))
+        computed-spans (or (when spans
+                             (try (spans buf cur)
+                                  (catch clojure.lang.ArityException _ (spans buf))
+                                  (catch Throwable _ [])))
+                           [])
+        hint (when (and (not done) (not search) (not (and comp (> (count (:cands comp)) 1))) schema-hint)
+               (try (schema-hint buf cur) (catch Throwable _ nil)))
+        prev-lines (when (and preview? (not done) (not search) (not (and comp (> (count (:cands comp)) 1))) preview)
+                     (try (preview buf width) (catch Throwable _ nil)))]
     {:prompt prompt :cont cont-prompt :buf buf :cur (if done (count buf) cur)
-     :spans (or (some-> spans (#(try (% buf) (catch Throwable _ [])))) [])
+     :spans computed-spans
      :suggestion (when-not done sug)
      :below (cond
               done nil
               search [(str "bck-i-search: " (:pat search) "_")]
               (and comp (> (count (:cands comp)) 1))
-              (screen/menu-lines (mapv #(or (:display %) (:value %)) (:cands comp)) (:idx comp) width 10))
+              (screen/menu-lines (mapv #(or (:display %) (:value %)) (:cands comp)) (:idx comp) width 10)
+              (seq prev-lines) (cond-> (vec prev-lines) hint (conj hint))
+              hint [hint])
      :width width}))
 
 ;; ------------------------------------------------------------ the loop

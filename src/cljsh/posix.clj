@@ -115,9 +115,10 @@
         :dup2 [[from-fd to-fd] ...]   e.g. [[pipe-w 1]]
         :open [[fd path flags mode] ...]  redirections, opened in the child
         :close [fd ...]
+        :close-from lowest fd to close via closefrom (default 3)
         :cwd  directory for the child
         :tty  a terminal fd to hand to the new group (foreground job)"
-  [argv {:keys [env pgid dup2 open close cwd tty]}]
+  [argv {:keys [env pgid dup2 open close close-from cwd tty]}]
   (with-open [a (ffi/confined-arena)]
     (let [attr (ffi/alloc a 1024)
           fa (ffi/alloc a 1024)
@@ -142,7 +143,7 @@
         ;; Close every other inherited fd. The JVM side reopens pipe ends
         ;; through /proc/self/fd without close-on-exec, and a program that
         ;; inherited a write end would keep its reader from ever seeing EOF.
-        (c :fa-closefrom fa 3)
+        (c :fa-closefrom fa (or close-from 3))
         (let [rc (c :spawnp pidp (ffi/string->ptr a (first argv)) fa attr (c-strings a argv) (c-strings a env))]
           (if (zero? rc)
             (ffi/read pidp :int)
