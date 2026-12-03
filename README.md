@@ -19,7 +19,7 @@ Needs Linux and [babashka](https://github.com/babashka/babashka#installation)
 
 ## Example
 
-    $ ls src/cljsh | stats :size
+    λ ls src/cljsh | stats :size
     key     value
     ──────  ───────
     count   33
@@ -35,6 +35,10 @@ A line starting with `(` is Clojure; anything else is a command, and a
 ## Learn more
 
 The guide, with examples and how it works: https://doueng.github.io/cljsh/
+
+The prompt leads with λ; `(set-prompt-symbol! "$")` in
+`~/.config/cljsh/init.clj` picks another symbol, and `set-prompt!` replaces
+the prompt.
 
 Type `help` at the prompt. `./check.sh` runs the tests.
 

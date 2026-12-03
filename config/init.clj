@@ -51,6 +51,6 @@
                                      (filter #(.canRead %))
                                      first slurp clojure.string/trim parse-long)))
 
-;; The prompt is fish's (🐟, cell markers, folder in bold magenta). To lead
-;; it with another symbol: (set-prompt-symbol! "λ"). To replace it:
-;; (set-prompt! (fn [] (str (cwd) " λ ")))
+;; The prompt is fish-style (λ, cell markers, folder in bold magenta). To lead
+;; it with another symbol: (set-prompt-symbol! "🐟"). To replace it:
+;; (set-prompt! (fn [] (str (cwd) " $ ")))

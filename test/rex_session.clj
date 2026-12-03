@@ -38,7 +38,7 @@
     (try
       (let [created (json/parse-string (:out (ts/rex! srv "new" "cljsh" "--json" "--" (str (fs/which "bb")) "-cp" (str root "/src") "-m" "cljsh.main")) true)
             block (first (:block_ids (first (:initial_windows created))))]
-        (check "prompt" (str/includes? (wait-for srv block "🐟") "🐟"))
+        (check "prompt" (str/includes? (wait-for srv block "λ") "λ"))
         (rexctl srv "send" block "(+ 40 2)") (rexctl srv "keys" block "enter")
         (check "clojure value" (wait-for srv block "42"))
         (rexctl srv "send" block (str "cd " root)) (rexctl srv "keys" block "enter")

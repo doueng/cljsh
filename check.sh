@@ -13,8 +13,10 @@ echo '== tests'
 bb -cp src:test -m cljsh.test-runner
 
 echo '== terminal session (job control)'
-out=$(python3 -I bench/pty.py script '\u00a0  ' test/session/jobctl.json -- bb -cp src -m cljsh.main)
-for want in '[1] stopped' 'status=130' 'interrupted'; do
+# No init.clj here, so the λ that leads the prompt is the built-in default.
+mkdir -p "$XDG_DATA_HOME/noconfig"
+out=$(XDG_CONFIG_HOME=$XDG_DATA_HOME/noconfig python3 -I bench/pty.py script '\u00a0  ' test/session/jobctl.json -- bb -cp src -m cljsh.main)
+for want in 'λ' '[1] stopped' 'status=130' 'interrupted'; do
   if ! grep -qF "$want" <<<"$out"; then echo "session: missing '$want'"; exit 1; fi
 done
 # Cursor rules: hidden in insert mode, underscore in normal mode (after
