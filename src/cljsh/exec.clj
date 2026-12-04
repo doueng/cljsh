@@ -378,20 +378,50 @@
   (let [out (fd-out fd)]
     (doto (Thread. #(value/write-value! v out)) (.setDaemon true) (.start))))
 
+(defn- close-src!
+  "Closes any unconsumed file descriptors in src."
+  [src]
+  (when (= :fd (:kind src))
+    (when-let [fd (:fd src)] (try (px/close fd) (catch Exception _ nil)))
+    (when-let [ffd (:flat-fd src)] (try (px/close ffd) (catch Exception _ nil)))))
+
 (defn- source-value
   "The input value of a Clojure stage given the previous stage's output.
-  If the upstream fastbb/cljsh process wrote a zero-copy fastbb.flat frame on
-  CLJSH_OUT_FD (:flat-fd), map it directly; otherwise read UTF-8 lines from :fd."
+  Races :flat-fd (CLJSH_OUT_FD) and :fd (stdout) concurrently so a child
+  writing >64 KB to stdout never deadlocks waiting for :flat-fd EOF."
   [src to-close]
   (case (:kind src)
     nil nil
     :value (:value src)
-    :fd (let [flat-v (when-let [ffd (:flat-fd src)]
-                       (try (ipc/read-fd ffd)
-                            (finally (px/close ffd))))]
-          (if (some? flat-v)
-            (do (px/close (:fd src)) flat-v)
-            (let [s (fd-stream (:fd src))]
+    :fd (let [fd (:fd src)]
+          (if-let [ffd (:flat-fd src)]
+            (let [s (java.io.PushbackInputStream. (fd-stream fd) 1)
+                  winner (promise)
+                  out-fut (future
+                            (try
+                              (let [b (.read s)]
+                                (deliver winner [:stdout b])
+                                b)
+                              (catch Throwable _
+                                (deliver winner [:stdout -1])
+                                -1)))
+                  _ (future
+                      (try
+                        (let [v (ipc/read-fd ffd)]
+                          (deliver winner (if (some? v) [:flat v] [:flat-eof nil])))
+                        (catch Throwable _
+                          (deliver winner [:flat-eof nil]))
+                        (finally (px/close ffd))))
+                  [kind payload] @winner]
+              (if (= kind :flat)
+                (do (try (.close s) (catch Exception _ nil)) payload)
+                (let [b (if (= kind :stdout) payload @out-fut)]
+                  (if (neg? b)
+                    (do (try (.close s) (catch Exception _ nil)) nil)
+                    (do (.unread s (int b))
+                        (swap! to-close conj s)
+                        (value/reader-lines (value/stream-reader s) nil))))))
+            (let [s (fd-stream fd)]
               (swap! to-close conj s)
               (value/reader-lines (value/stream-reader s) nil))))))
 
@@ -612,7 +642,9 @@
                            (recur next-j {:kind :value :value (sequence comp-xf in)}))))
                      (let [;; The input goes into a cell, never a local (take-input!).
                            cell (volatile! nil)
-                           _ (do (vreset! cell (if in-file (file-lines (second in-file)) (source-value src to-close))) nil)
+                           _ (do (vreset! cell (if in-file
+                                                 (do (close-src! src) (file-lines (second in-file)))
+                                                 (source-value src to-close))) nil)
                            v (if (and (nil? src) (contains? stg :form) (not in-file))
                                (eval-form (:form stg))
                                ((:f stg) cell))
@@ -623,21 +655,27 @@
                          (recur (inc i) {:kind :value :value v})))))
             :ext (let [flat-ok? (and (ipc/flat-available?)
                                      (ipc/flat-capable-cmd? (:argv stg) (merge @st/env (:env stg))))
+                       user-fds (into #{} (map :fd) (:redirs stg))
+                       _ (when (and (= :fd (:kind src)) (:flat-fd src))
+                           (try (px/close (:flat-fd src)) (catch Exception _ nil)))
                        [in-fd writer] (case (:kind src)
                                         :fd [(:fd src) nil]
                                         :value (let [[r w] (px/pipe)] [r [(:value src) w]])
                                         [nil nil])
-                       data-memfd (when (and flat-ok? (= :value (:kind src)) (some? (:value src)))
+                       data-memfd (when (and flat-ok? (not (user-fds 3)) (= :value (:kind src)) (some? (:value src)))
                                     (ipc/encode-memfd (:value src)))
                        capture? (or (not last?) (= mode :capture))
                        [out-r out-w] (when capture? (px/pipe))
                        next-clj? (and (not last?) (= :clj (:run (nth plan (inc i)))))
-                       [flat-r flat-w] (when (and flat-ok? next-clj?) (px/pipe))
+                       [flat-r flat-w] (when (and flat-ok? next-clj? (not (user-fds 4))) (px/pipe))
                        opens (redirect-opens (:redirs stg))
                        ipc-env (cond-> (or (:env stg) {})
                                  data-memfd (assoc "CLJSH_DATA_FD" "3")
                                  flat-w (assoc "CLJSH_OUT_FD" "4"))
                        close-from (cond flat-w 5 data-memfd 4 :else 3)
+                       ;; Prevent dup2(data-memfd, 3) from clobbering flat-w when flat-w == 3.
+                       flat-w-tmp (when (and data-memfd (= flat-w 3)) (px/dup-above flat-w 5))
+                       flat-w-src (or flat-w-tmp flat-w)
                        pid (try
                              (px/spawn! (:argv stg)
                                         {:env (st/env-vector ipc-env)
@@ -649,11 +687,11 @@
                                                  in-fd (conj [in-fd 0])
                                                  out-w (conj [out-w 1])
                                                  data-memfd (conj [data-memfd 3])
-                                                 flat-w (conj [flat-w 4])
+                                                 flat-w-src (conj [flat-w-src 4])
                                                  true (into (redirect-dups (:redirs stg))))
                                          :open opens})
                              (catch clojure.lang.ExceptionInfo e
-                               (doseq [fd (remove nil? [in-fd out-r out-w data-memfd flat-r flat-w (second writer)])] (px/close fd))
+                               (doseq [fd (remove nil? [in-fd out-r out-w data-memfd flat-r flat-w flat-w-tmp (second writer)])] (px/close fd))
                                (throw (ex-info (ex-message e) (assoc (ex-data e) :exit 127)))))]
                    (when (nil? @pgid) (reset! pgid pid) (swap! st/current-pgids conj pid))
                    (swap! job #(-> % (update :pids conj pid) (assoc-in [:names pid] (str (fs/file-name (first (:argv stg)))))))
@@ -661,6 +699,7 @@
                    (when out-w (px/close out-w))
                    (when data-memfd (px/close data-memfd))
                    (when flat-w (px/close flat-w))
+                   (when flat-w-tmp (px/close flat-w-tmp))
                    (when writer (writer-thread (first writer) (second writer)))
                    (recur (inc i) (when capture? (cond-> {:kind :fd :fd out-r} flat-r (assoc :flat-fd flat-r)))))))))))
 

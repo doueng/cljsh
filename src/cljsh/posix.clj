@@ -34,6 +34,7 @@
    :pipe2 ["pipe2" [:pointer :int] :int]
    :strerror ["strerror" [:int] :string]
    :close ["close" [:int] :int]
+   :dup ["dup" [:int] :int]
    :kill ["kill" [:int :int] :int]
    :getpid ["getpid" [] :int]
    :getpgrp ["getpgrp" [] :int]
@@ -70,6 +71,17 @@
   [sig]
   (c :signal sig (ffi/segment 1)))
 
+
+(defn dup-above
+  "Duplicates fd to an unused fd >= min-fd using only POSIX dup/close."
+  [fd min-fd]
+  (loop [low []]
+    (let [r (c :dup fd)]
+      (cond
+        (neg? r) (do (doseq [x low] (c :close x))
+                     (throw (ex-info "dup failed" {:fd fd :min-fd min-fd})))
+        (>= r min-fd) (do (doseq [x low] (c :close x)) r)
+        :else (recur (conj low r))))))
 
 (defn pipe
   "Returns [read-fd write-fd], both close-on-exec."
