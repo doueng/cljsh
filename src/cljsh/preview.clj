@@ -41,12 +41,21 @@
                   (<= (Files/size p) max-preview-file-bytes)))
            (catch Throwable _ false)))))
 
+(def ^:private safe-where-ops
+  "Built-in comparison operators accepted by `where` without invoking user functions."
+  #{"=" "!=" ">" ">=" "<" "<=" "eq" "ne" "gt" "ge" "lt" "le"
+    "like" "not-like" "~" "!~" "in" "starts-with" "ends-with"})
+
 (defn- safe-where-args? [args]
-  ;; Only allow `:key` (1 arg) or `:key op val` (3 literal args), never arbitrary fns.
+  ;; Only allow `:key` (1 arg) or `:key <known-op> <val>` (3 args), never arbitrary fns.
   (or (and (= 1 (count args))
            (= 1 (count (first args)))
            (some-> (:lit (ffirst args)) (str/starts-with? ":")))
-      (= 3 (count args))))
+      (and (= 3 (count args))
+           (= 1 (count (first args)))
+           (some-> (:lit (ffirst args)) (str/starts-with? ":"))
+           (= 1 (count (second args)))
+           (contains? safe-where-ops (:lit (first (second args)))))))
 
 (defn safe-pipeline?
   "True only when every stage in `ast` is a pure/read-only command on the
@@ -69,8 +78,9 @@
                                     (not (contains? @st/aliases cmd))
                                     (or (str/starts-with? cmd ":")
                                         (and (= cmd "open") (safe-open-args? args))
+                                        (and (= cmd "alias") (empty? args))
                                         (and (= cmd "where") (safe-where-args? args))
-                                        (and (not= cmd "open") (safe-sources cmd))
+                                        (and (not= cmd "open") (not= cmd "alias") (safe-sources cmd))
                                         (and (not= cmd "where") (safe-transforms cmd)))))))
                       stages)
               ;; First stage must be a safe source (not a transform with no input)
