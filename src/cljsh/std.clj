@@ -38,6 +38,11 @@
                "kib" 1024 "mib" 1048576 "gib" 1073741824 "tib" 1099511627776)))
     x))
 
+(defn unit-literal
+  "Evaluates a bare byte or duration unit literal produced by cljsh.parse."
+  [s]
+  (if (parse-duration-ms s) (ago s) (arg s)))
+
 (defn key-getter
   "Fast accessor for key k (or fn): supports dotted keyword paths like :a.b
   for nested maps while keeping plain keyword lookup O(1)."

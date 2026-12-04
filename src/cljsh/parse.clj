@@ -83,8 +83,9 @@
 (defn- var-char? [c] (or (Character/isLetterOrDigit (char c)) (= c \_)))
 
 (defn- rewrite-unit-literals
-  "Quotes bare byte/duration unit literals (e.g. 10kb, 1.5mib, 5m, 2h) inside
-  Clojure forms outside strings so read-string accepts (> :size 10kb)."
+  "Rewrites bare byte/duration unit literals (e.g. 10kb, 1.5mib, 5m, 2h) inside
+  Clojure forms outside strings and comments into (cljsh.std/unit-literal \"...\")
+  so read-string accepts (> :size 10kb) without mangling quoted strings or BigDecimals."
   [^String src]
   (let [n (count src)
         sb (StringBuilder.)]
@@ -98,6 +99,9 @@
                     (do (.append sb (.charAt src (inc i))) (recur (+ i 2) true))
                     (recur (inc i) (not= c \"))))
             (= c \") (do (.append sb c) (recur (inc i) true))
+            (= c \;) (let [e (or (clojure.string/index-of src "\n" i) n)]
+                       (.append sb (subs src i e))
+                       (recur e false))
             (and (Character/isDigit c)
                  (or (zero? i)
                      (let [p (.charAt src (dec i))]
@@ -108,8 +112,10 @@
                                  (or (Character/isLetterOrDigit d) (= d \.))))
                         (recur (inc k)) k))
                   tok (subs src i e)]
-              (if (re-matches #"(?i)\d+(?:\.\d+)?(b|kb|mb|gb|tb|kib|mib|gib|tib|ms|s|m|h|d|w)" tok)
-                (do (.append sb "\"") (.append sb tok) (.append sb "\"") (recur e false))
+              ;; Exclude bare uppercase M (Clojure BigDecimal literal, e.g. 10M).
+              (if (and (not (re-matches #"\d+(?:\.\d+)?M" tok))
+                       (re-matches #"(?i)\d+(?:\.\d+)?(b|kb|mb|gb|tb|kib|mib|gib|tib|ms|s|m|h|d|w)" tok))
+                (do (.append sb "(cljsh.std/unit-literal \"") (.append sb tok) (.append sb "\")") (recur e false))
                 (do (.append sb tok) (recur e false))))
             :else (do (.append sb c) (recur (inc i) false))))))))
 

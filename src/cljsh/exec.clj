@@ -430,17 +430,14 @@
 (defn- compile-q-clause
   "Rewrites a `?` predicate clause like (> :size 10kb) or (= :type :file) into
   an expression over row symbol `row-sym`. Keywords in value position of
-  comparison ops stay keywords if the first arg was already a keyword column."
+  comparison ops stay keywords if the first arg was already a keyword column;
+  quoted strings stay literal strings."
   [row-sym form]
   (let [unit-sym? (fn [x] (and (symbol? x) (nil? (namespace x))
+                               (not (re-matches #"\d+(?:\.\d+)?M" (name x)))
                                (re-matches #"(?i)\d+(?:\.\d+)?(b|kb|mb|gb|tb|kib|mib|gib|tib|ms|s|m|h|d|w)" (name x))))]
     (cond
       (keyword? form) (list 'cljsh.std/get-path row-sym form)
-      (and (string? form)
-           (re-matches #"(?i)\d+(?:\.\d+)?(b|kb|mb|gb|tb|kib|mib|gib|tib|ms|s|m|h|d|w)" form))
-      (let [std-arg (requiring-resolve 'cljsh.std/arg)
-            dur-ms ((requiring-resolve 'cljsh.std/parse-duration-ms) form)]
-        (if dur-ms (list 'cljsh.std/ago form) (std-arg form)))
       (unit-sym? form) (let [s (name form)
                              std-arg (requiring-resolve 'cljsh.std/arg)
                              dur-ms ((requiring-resolve 'cljsh.std/parse-duration-ms) s)]
@@ -451,17 +448,23 @@
       (let [[op & args] form]
         (cond
           (= 'quote op) form
+          (= 'cljsh.std/unit-literal op)
+          (let [s (first args)
+                std-arg (requiring-resolve 'cljsh.std/arg)
+                dur-ms ((requiring-resolve 'cljsh.std/parse-duration-ms) s)]
+            (if dur-ms (list 'cljsh.std/ago s) (std-arg s)))
           ;; In (= :type :file) or (not= :type :dir), the first keyword is a column
           ;; lookup and the second keyword is a literal keyword value!
           (and ('#{= not=} op) (= 2 (count args)) (keyword? (first args)) (keyword? (second args)))
           (list op (list 'cljsh.std/get-path row-sym (first args)) (second args))
           ;; In (> :size 10kb) etc., handle nil column values safely and parse units.
           (and ('#{> >= < <=} op) (= 2 (count args)))
-          (let [lhs (compile-q-clause row-sym (first args))
+          (let [x-sym (gensym "x__")
+                lhs (compile-q-clause row-sym (first args))
                 rhs (compile-q-clause row-sym (second args))]
-            (list 'let ['x__ lhs]
-                  (list 'and '(some? x__) (list (case op > 'pos? >= '(comp not neg?) < 'neg? <= '(comp not pos?))
-                                                (list 'compare 'x__ rhs)))))
+            (list 'let [x-sym lhs]
+                  (list 'and (list 'some? x-sym) (list (case op > 'pos? >= '(comp not neg?) < 'neg? <= '(comp not pos?))
+                                                       (list 'compare x-sym rhs)))))
           :else
           (cons op (map #(compile-q-clause row-sym %) args))))
       :else form)))
@@ -482,15 +485,18 @@
     {:run :clj :redirs redirs :xf xf
      :f (fn [cell] (filter pred (take-input! cell)))}))
 
-(defn- std-resolve-fusion [name args]
-  (when-let [sxf (try (requiring-resolve 'cljsh.std/stage-xf) (catch Exception _ nil))]
-    (let [xf (sxf name args)
-          sink (when-not xf
-                 (when-let [ss (try (requiring-resolve 'cljsh.std/stage-sink) (catch Exception _ nil))]
-                   (ss name args)))]
-      (cond xf {:xf xf}
-            sink {:sink sink}
-            :else nil))))
+(def ^:private fusible-ns '#{cljsh.std cljsh.api clojure.core})
+
+(defn- std-resolve-fusion [v name args]
+  (when (and v (fusible-ns (some-> v meta :ns ns-name)))
+    (when-let [sxf (try (requiring-resolve 'cljsh.std/stage-xf) (catch Exception _ nil))]
+      (let [xf (sxf name args)
+            sink (when-not xf
+                   (when-let [ss (try (requiring-resolve 'cljsh.std/stage-sink) (catch Exception _ nil))]
+                     (ss name args)))]
+        (cond xf {:xf xf}
+              sink {:sink sink}
+              :else nil)))))
 
 (defn- classify-stage
   "Expands a :cmd stage and decides how it runs. prev is the plan of the
@@ -530,7 +536,7 @@
                           {:run :clj :redirs redirs :f (apply-to-cell f (rest argv))})
                :clj-fn (let [f @(:var r)
                              args (mapv read-arg (rest argv))
-                             fuse (when (empty? redirs) (std-resolve-fusion (:name r) args))]
+                             fuse (when (empty? redirs) (std-resolve-fusion (:var r) (:name r) args))]
                          (merge {:run :clj :redirs redirs :f (apply-to-cell f args)} fuse))
                :unknown (throw (ex-info (str (first argv) ": command not found") {:cmd (first argv) :exit 127}))))))))))
 
