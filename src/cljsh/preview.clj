@@ -6,23 +6,52 @@
             [cljsh.complete :as complete]
             [cljsh.exec :as exec]
             [cljsh.parse :as parse]
-            [cljsh.table :as table]))
+            [cljsh.state :as st]
+            [cljsh.table :as table])
+  (:import [java.nio.file Files LinkOption Paths]))
 
 (def ^:private safe-sources
   "Read-only data commands safe to evaluate speculatively as you type."
   #{"ls" "ps" "df" "env" "jobs" "history" "alias" "sys" "which" "open" "dirh"})
 
 (def ^:private safe-transforms
-  "Pure table/seq transforms safe to evaluate speculatively."
-  #{"where" "?" "select" "reject" "column" "columns" "sort-desc" "top"
+  "Pure table/seq transforms with no arbitrary code evaluation."
+  #{"where" "select" "reject" "column" "columns" "sort-desc" "top"
     "uniq" "uniq-by" "count-by" "group-rows" "sum" "avg" "stats"
-    "rename" "insert" "update-col" "compact" "enumerate" "find-text"
+    "rename" "compact" "enumerate" "find-text"
     "transpose" "length" "default" "flatten-rows" "window"
     "take" "drop" "first" "last" "reverse" "count" "sort"})
 
+(def ^:private max-preview-file-bytes (* 10 1024 1024))
+
+(defn- safe-word-part?
+  "Only literal text, env vars, globs and tilde are allowed; reject $(...)
+  command substitutions and inline Clojure expressions."
+  [part]
+  (and (not (contains? part :sub))
+       (not (contains? part :clj))))
+
+(defn- safe-open-args? [args]
+  (and (= 1 (count args))
+       (= 1 (count (first args)))
+       (when-let [raw (:lit (ffirst args))]
+         (try
+           (let [p (Paths/get (st/resolve-path raw) (into-array String []))]
+             (and (Files/isRegularFile p (into-array LinkOption []))
+                  (<= (Files/size p) max-preview-file-bytes)))
+           (catch Throwable _ false)))))
+
+(defn- safe-where-args? [args]
+  ;; Only allow `:key` (1 arg) or `:key op val` (3 literal args), never arbitrary fns.
+  (or (and (= 1 (count args))
+           (= 1 (count (first args)))
+           (some-> (:lit (ffirst args)) (str/starts-with? ":")))
+      (= 3 (count args))))
+
 (defn safe-pipeline?
   "True only when every stage in `ast` is a pure/read-only command on the
-  allowlist with no redirections or external program execution."
+  allowlist with no aliases, redirections, command substitutions, inline
+  Clojure evaluation, or special-device reads."
   [ast]
   (and (= 1 (count (:items ast)))
        (nil? (:then (first (:items ast))))
@@ -32,12 +61,17 @@
                         (and (= :cmd (:op stg))
                              (empty? (:redirs stg))
                              (empty? (:assigns stg))
+                             (every? #(every? safe-word-part? %) (:words stg))
                              (let [w0 (first (:words stg))
-                                   cmd (when (= 1 (count w0)) (or (:lit (first w0)) (when (= "?" (:glob (first w0))) "?")))]
+                                   args (rest (:words stg))
+                                   cmd (when (= 1 (count w0)) (:lit (first w0)))]
                                (and cmd
+                                    (not (contains? @st/aliases cmd))
                                     (or (str/starts-with? cmd ":")
-                                        (safe-sources cmd)
-                                        (safe-transforms cmd))))))
+                                        (and (= cmd "open") (safe-open-args? args))
+                                        (and (= cmd "where") (safe-where-args? args))
+                                        (and (not= cmd "open") (safe-sources cmd))
+                                        (and (not= cmd "where") (safe-transforms cmd)))))))
                       stages)
               ;; First stage must be a safe source (not a transform with no input)
               (let [cmd0 (get-in (first stages) [:words 0 0 :lit])]
