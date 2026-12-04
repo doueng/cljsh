@@ -76,6 +76,12 @@
     (let [nullp (ffi/segment 0)]
       ((:exec s) db sql nullp nullp nullp))))
 
+(defn- close-db! []
+  (when-let [s @sqlite-fns]
+    (when-let [cur @db-conn]
+      (reset! db-conn nil)
+      (try ((:close s) (:db cur)) (catch Throwable _ nil)))))
+
 (defn- ensure-db!
   "Opens (and initializes schema/FTS5 in) <history>.db if SQLite is available.
   Returns the sqlite3* handle or nil."
@@ -86,66 +92,73 @@
       (if (and cur (= path (:path cur)))
         (:db cur)
         (try
+          (when cur (close-db!))
           (let [f (java.io.File. ^String path)]
             (some-> (.getParentFile f) (.mkdirs))
-            (let [arena (ffi/global-arena)
-                  out-ptr (ffi/alloc arena 8)
-                  rc ((:open s) path out-ptr)]
-              (when (= SQLITE_OK rc)
-                (let [db (ffi/read out-ptr :pointer 0)]
-                  (sql-exec! db "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;")
-                  (sql-exec! db "CREATE TABLE IF NOT EXISTS history (
-                                   id INTEGER PRIMARY KEY AUTOINCREMENT,
-                                   cmd TEXT NOT NULL,
-                                   cwd TEXT NOT NULL,
-                                   exit_code INTEGER NOT NULL,
-                                   duration_ms INTEGER NOT NULL,
-                                   started_at INTEGER NOT NULL);")
-                  (sql-exec! db "CREATE VIRTUAL TABLE IF NOT EXISTS history_fts
-                                   USING fts5(cmd, content='history', content_rowid='id');")
-                  (sql-exec! db "CREATE TRIGGER IF NOT EXISTS history_ai AFTER INSERT ON history BEGIN
-                                   INSERT INTO history_fts(rowid, cmd) VALUES (new.id, new.cmd);
-                                 END;")
-                  (reset! db-conn {:path path :db db})
-                  db))))
+            (with-open [arena (ffi/confined-arena)]
+              (let [out-ptr (ffi/alloc arena 8)
+                    _ (ffi/write out-ptr :long 0 0)
+                    rc ((:open s) path out-ptr)
+                    db (ffi/read out-ptr :pointer 0)]
+                (if (= SQLITE_OK rc)
+                  (do
+                    (sql-exec! db "PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;")
+                    (sql-exec! db "CREATE TABLE IF NOT EXISTS history (
+                                     id INTEGER PRIMARY KEY AUTOINCREMENT,
+                                     cmd TEXT NOT NULL,
+                                     cwd TEXT NOT NULL,
+                                     exit_code INTEGER NOT NULL,
+                                     duration_ms INTEGER NOT NULL,
+                                     started_at INTEGER NOT NULL);")
+                    (sql-exec! db "CREATE VIRTUAL TABLE IF NOT EXISTS history_fts
+                                     USING fts5(cmd, content='history', content_rowid='id');")
+                    (sql-exec! db "CREATE TRIGGER IF NOT EXISTS history_ai AFTER INSERT ON history BEGIN
+                                     INSERT INTO history_fts(rowid, cmd) VALUES (new.id, new.cmd);
+                                   END;")
+                    (reset! db-conn {:path path :db db})
+                    db)
+                  (do
+                    (when (not= 0 (ffi/address db))
+                      (try ((:close s) db) (catch Throwable _ nil)))
+                    nil)))))
           (catch Throwable _ nil))))))
 
 (defn- db-insert! [cmd cwd exit-code duration-ms started-at]
   (when-let [s @sqlite-fns]
     (when-let [db (ensure-db!)]
       (try
-        (let [arena (ffi/global-arena)
-              stmt-ptr (ffi/alloc arena 8)
-              sql "INSERT INTO history (cmd, cwd, exit_code, duration_ms, started_at) VALUES (?, ?, ?, ?, ?);"
-              rc ((:prepare s) db sql -1 stmt-ptr (ffi/segment 0))]
-          (when (= SQLITE_OK rc)
-            (let [stmt (ffi/read stmt-ptr :pointer 0)]
-              (try
-                ((:bind-txt s) stmt 1 (str cmd) -1 SQLITE_TRANSIENT)
-                ((:bind-txt s) stmt 2 (str (or cwd "")) -1 SQLITE_TRANSIENT)
-                ((:bind-i64 s) stmt 3 (long (or exit-code 0)))
-                ((:bind-i64 s) stmt 4 (long (or duration-ms 0)))
-                ((:bind-i64 s) stmt 5 (long (or started-at (System/currentTimeMillis))))
-                ((:step s) stmt)
-                (finally ((:finalize s) stmt))))))
+        (with-open [arena (ffi/confined-arena)]
+          (let [stmt-ptr (ffi/alloc arena 8)
+                sql "INSERT INTO history (cmd, cwd, exit_code, duration_ms, started_at) VALUES (?, ?, ?, ?, ?);"
+                rc ((:prepare s) db sql -1 stmt-ptr (ffi/segment 0))]
+            (when (= SQLITE_OK rc)
+              (let [stmt (ffi/read stmt-ptr :pointer 0)]
+                (try
+                  ((:bind-txt s) stmt 1 (str cmd) -1 SQLITE_TRANSIENT)
+                  ((:bind-txt s) stmt 2 (str (or cwd "")) -1 SQLITE_TRANSIENT)
+                  ((:bind-i64 s) stmt 3 (long (or exit-code 0)))
+                  ((:bind-i64 s) stmt 4 (long (or duration-ms 0)))
+                  ((:bind-i64 s) stmt 5 (long (or started-at (System/currentTimeMillis))))
+                  ((:step s) stmt)
+                  (finally ((:finalize s) stmt)))))))
         (catch Throwable _ nil)))))
 
 (defn- db-query [sql bind-fn row-fn]
   (when-let [s @sqlite-fns]
     (when-let [db (ensure-db!)]
       (try
-        (let [arena (ffi/global-arena)
-              stmt-ptr (ffi/alloc arena 8)
-              rc ((:prepare s) db sql -1 stmt-ptr (ffi/segment 0))]
-          (when (= SQLITE_OK rc)
-            (let [stmt (ffi/read stmt-ptr :pointer 0)]
-              (try
-                (when bind-fn (bind-fn s stmt))
-                (loop [acc []]
-                  (if (= SQLITE_ROW ((:step s) stmt))
-                    (recur (conj acc (row-fn s stmt)))
-                    acc))
-                (finally ((:finalize s) stmt))))))
+        (with-open [arena (ffi/confined-arena)]
+          (let [stmt-ptr (ffi/alloc arena 8)
+                rc ((:prepare s) db sql -1 stmt-ptr (ffi/segment 0))]
+            (when (= SQLITE_OK rc)
+              (let [stmt (ffi/read stmt-ptr :pointer 0)]
+                (try
+                  (when bind-fn (bind-fn s stmt))
+                  (loop [acc []]
+                    (if (= SQLITE_ROW ((:step s) stmt))
+                      (recur (conj acc (row-fn s stmt)))
+                      acc))
+                  (finally ((:finalize s) stmt)))))))
         (catch Throwable _ nil)))))
 
 ;; ------------------------------------------------------------ public API
@@ -153,6 +166,7 @@
 (defonce ^:private entries (atom nil))
 
 (defn reset-cache! []
+  (close-db!)
   (reset! entries nil))
 
 (defn lines
@@ -234,16 +248,17 @@
      (let [fq (fts-query pat)
            db-hits (or
                     (when fq
-                      (db-query
-                       "SELECT h.cmd FROM history_fts f
-                        JOIN history h ON h.id = f.rowid
-                        WHERE history_fts MATCH ?
-                        ORDER BY (CASE WHEN h.cwd = ? THEN 0 ELSE 1 END), h.id DESC
-                        LIMIT 200;"
-                       (fn [s stmt]
-                         ((:bind-txt s) stmt 1 fq -1 SQLITE_TRANSIENT)
-                         ((:bind-txt s) stmt 2 (str (or cwd "")) -1 SQLITE_TRANSIENT))
-                       (fn [s stmt] ((:col-txt s) stmt 0))))
+                      (seq
+                       (db-query
+                        "SELECT h.cmd FROM history_fts f
+                         JOIN history h ON h.id = f.rowid
+                         WHERE history_fts MATCH ?
+                         ORDER BY (CASE WHEN h.cwd = ? THEN 0 ELSE 1 END), h.id DESC
+                         LIMIT 200;"
+                        (fn [s stmt]
+                          ((:bind-txt s) stmt 1 fq -1 SQLITE_TRANSIENT)
+                          ((:bind-txt s) stmt 2 (str (or cwd "")) -1 SQLITE_TRANSIENT))
+                        (fn [s stmt] ((:col-txt s) stmt 0)))))
                     (db-query
                      "SELECT cmd FROM history
                       WHERE instr(lower(cmd), lower(?)) > 0
