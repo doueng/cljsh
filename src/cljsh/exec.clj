@@ -400,27 +400,30 @@
                   out-fut (future
                             (try
                               (let [b (.read s)]
-                                (deliver winner [:stdout b])
+                                (when (>= b 0) (deliver winner [:stdout b]))
                                 b)
-                              (catch Throwable _
-                                (deliver winner [:stdout -1])
-                                -1)))
+                              (catch Throwable _ -1)))
+                  flat-fut (future
+                             (try
+                               (let [v (ipc/read-fd ffd)]
+                                 (when (some? v) (deliver winner [:flat v]))
+                                 v)
+                               (catch Throwable _ nil)
+                               (finally (px/close ffd))))
                   _ (future
-                      (try
-                        (let [v (ipc/read-fd ffd)]
-                          (deliver winner (if (some? v) [:flat v] [:flat-eof nil])))
-                        (catch Throwable _
-                          (deliver winner [:flat-eof nil]))
-                        (finally (px/close ffd))))
+                      (let [v @flat-fut
+                            b @out-fut]
+                        (cond
+                          (some? v) (deliver winner [:flat v])
+                          (>= b 0)  (deliver winner [:stdout b])
+                          :else     (deliver winner [:eof nil]))))
                   [kind payload] @winner]
-              (if (= kind :flat)
-                (do (try (.close s) (catch Exception _ nil)) payload)
-                (let [b (if (= kind :stdout) payload @out-fut)]
-                  (if (neg? b)
-                    (do (try (.close s) (catch Exception _ nil)) nil)
-                    (do (.unread s (int b))
-                        (swap! to-close conj s)
-                        (value/reader-lines (value/stream-reader s) nil))))))
+              (case kind
+                :flat (do (try (.close s) (catch Exception _ nil)) payload)
+                :stdout (do (.unread s (int payload))
+                            (swap! to-close conj s)
+                            (value/reader-lines (value/stream-reader s) nil))
+                :eof (do (try (.close s) (catch Exception _ nil)) ())))
             (let [s (fd-stream fd)]
               (swap! to-close conj s)
               (value/reader-lines (value/stream-reader s) nil))))))

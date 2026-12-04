@@ -206,7 +206,7 @@
                     (when (and bb-path (find-ns 'fastbb.flat)) bb-path)))]
       (when (and fbb (fs/exists? fbb))
         (let [cmd (str "[{:x 10} {:x 20} {:x 30}] | " fbb
-                       " -e '(let [in (fastbb.flat/read-fd (parse-long (System/getenv \"CLJSH_DATA_FD\")))] (fastbb.flat/write-fd (parse-long (System/getenv \"CLJSH_OUT_FD\")) (mapv #(update % :x inc) in)))'"
+                       " -e '(let [in (fastbb.flat/read-fd (parse-long (System/getenv \"CLJSH_DATA_FD\")))] (fastbb.flat/write-fd (parse-long (System/getenv \"CLJSH_OUT_FD\")) (mapv #(update % :x inc) in)) nil)'"
                        " | sum :x")]
           (is (= 63 (run-val cmd))))
         ;; Large stdout (>64 KB) from a flat-capable child that ignores CLJSH_OUT_FD must not deadlock
