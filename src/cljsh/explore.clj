@@ -75,13 +75,21 @@
         i (dec (count s))]
     (assoc st :stack (assoc s i (apply f (nth s i) args)))))
 
+(defn- quote-key-str
+  "Formats a map key as an evaluable Clojure literal."
+  [k]
+  (if (or (symbol? k) (seq? k))
+    (str "'" (pr-str k))
+    (pr-str k)))
+
 (defn- path-step-str
-  "Formats one threading step for `->`: keywords and list forms stay as-is,
-  while non-IFn map keys (strings, numbers, etc.) wrap in `(get k)`."
-  [step]
-  (if (or (keyword? step) (seq? step))
-    (pr-str step)
-    (pr-str (list 'get step))))
+  "Formats one tagged navigation step `[:nth i]` or `[:key k]` for `->`."
+  [[kind val]]
+  (case kind
+    :nth (str "(nth " val ")")
+    :key (if (keyword? val)
+           (pr-str val)
+           (str "(get " (quote-key-str val) ")"))))
 
 (defn access-path
   "Builds the exact Clojure expression reaching the currently focused cell or
@@ -97,14 +105,15 @@
                     (keep :step (rest frames))
                     (when sel
                       (case (:kind (:view cur))
-                        :table (cond-> [(list 'nth (:orig-idx sel))]
-                                 col-k (conj col-k))
-                        :map [(:key (:row sel))]
-                        :seq [(list 'nth (:orig-idx sel))]
+                        :table (cond-> [[:nth (:orig-idx sel)]]
+                                 col-k (conj [:key col-k]))
+                        :map [[:key (:key (:row sel))]]
+                        :seq [[:nth (:orig-idx sel)]]
                         nil))))]
     (cond
       (empty? steps) root
-      (every? #(not (seq? %)) steps) (str "(get-in " root " " (pr-str steps) ")")
+      (every? #(= :key (first %)) steps)
+      (str "(get-in " root " [" (str/join " " (map #(quote-key-str (second %)) steps)) "])")
       :else (str "(-> " root " " (str/join " " (map path-step-str steps)) ")"))))
 
 (defn- drill-down [st]
@@ -119,18 +128,18 @@
             (case (:kind (:view cur))
               :table (let [cell (get row col-k)]
                        (if (coll? cell)
-                         [(str "[" orig-idx "] " (pr-str col-k)) (list 'nth orig-idx) cell]
-                         [(str "[" orig-idx "]") (list 'nth orig-idx) row]))
-              :map [(pr-str (:key row)) (:key row) (:value row)]
-              :seq [(str "[" orig-idx "]") (list 'nth orig-idx) (:value row)]
+                         [(str "[" orig-idx "] " (pr-str col-k)) [:nth orig-idx] cell]
+                         [(str "[" orig-idx "]") [:nth orig-idx] row]))
+              :map [(pr-str (:key row)) [:key (:key row)] (:value row)]
+              :seq [(str "[" orig-idx "]") [:nth orig-idx] (:value row)]
               nil)]
         (if (nil? label)
           st
           (let [steps (if (and (= :table (:kind (:view cur))) (coll? (get row col-k)))
-                        [{:label (str "[" orig-idx "]") :step (list 'nth orig-idx)
+                        [{:label (str "[" orig-idx "]") :step [:nth orig-idx]
                           :view (normalize-value row) :row 0 :col 0 :top 0
                           :filter-text "" :sort-col nil :sort-dir nil}
-                         {:label (pr-str col-k) :step col-k
+                         {:label (pr-str col-k) :step [:key col-k]
                           :view (normalize-value target) :row 0 :col 0 :top 0
                           :filter-text "" :sort-col nil :sort-dir nil}]
                         [{:label label :step step
