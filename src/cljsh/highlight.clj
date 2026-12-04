@@ -47,7 +47,7 @@
 (defn- delim-spans
   "Computes rainbow delimiter spans and highlights the matching pair when
   cursor is on or just after a delimiter."
-  [^String buf cur]
+  [^String buf cur clj-line?]
   (let [n (count buf)]
     (loop [i 0 stack [] spans [] pairs [] q nil]
       (if (>= i n)
@@ -63,10 +63,13 @@
         (let [c (.charAt buf i)]
           (cond
             q (cond
-                (= c \\) (recur (+ i 2) stack spans pairs q)
+                (and (= q \") (= c \\)) (recur (+ i 2) stack spans pairs q)
                 (= c q) (recur (inc i) stack spans pairs nil)
                 :else (recur (inc i) stack spans pairs q))
-            (#{\' \"} c) (recur (inc i) stack spans pairs c)
+            (and clj-line? (= c \;))
+            (recur (or (str/index-of buf "\n" i) n) stack spans pairs nil)
+            (or (= c \") (and (not clj-line?) (= c \')))
+            (recur (inc i) stack spans pairs c)
             (open->close c)
             (let [d (count stack)
                   sgr (rainbow (mod d (count rainbow)))]
@@ -89,7 +92,7 @@
      []
      (let [n (count buf)
            clj-line? (= :clj (parse/classify buf))
-           dspans (delim-spans buf cur)]
+           dspans (delim-spans buf cur clj-line?)]
        (loop [i 0 cmd-pos? (not clj-line?) values-in? false out (transient dspans)]
          (if (>= i n)
            (persistent! out)

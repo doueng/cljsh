@@ -147,7 +147,7 @@
       (swap! st/env assoc "XDG_DATA_HOME" d)
       (history/reset-cache!)
       (history/record! "ls -la /tmp" {:cwd "/tmp" :exit 0 :duration-ms 12})
-      (history/record! "ps | top 5 :mem" {:cwd "/home/engstrand" :exit 0 :duration-ms 25})
+      (history/record! "ps | top 5 :mem" {:cwd "/var/tmp" :exit 0 :duration-ms 25})
       (is (some #{"ls -la /tmp"} (history/search "ls" "/tmp")))
       (let [rows (history/rich-entries)]
         (is (>= (count rows) 2))
@@ -168,9 +168,31 @@
   (is (preview/safe-pipeline? (parse/parse "ls | where :size > 0 | select :name :size")))
   (is (not (preview/safe-pipeline? (parse/parse "rm -rf /tmp/x"))))
   (is (not (preview/safe-pipeline? (parse/parse "ls | cat > /tmp/x"))))
+  (is (not (preview/safe-pipeline? (parse/parse "ls $(echo evil)"))))
+  (is (not (preview/safe-pipeline? (parse/parse "ls | where #(do true)"))))
+  (is (not (preview/safe-pipeline? (parse/parse "open /dev/zero"))))
   (let [lines (preview/preview-lines "ls | select :name :type" 80 500)]
     (is (seq lines))
     (is (str/includes? (first lines) "preview"))))
+
+(deftest review-regression-fixes
+  (testing "? preserves quoted strings and handles nested comparisons"
+    (is (= [{:name "5m"}]
+           (run-val "[{:name \"5m\"} {:name \"other\"}] | ? (= :name \"5m\")")))
+    (is (= [{:a 5 :b 2}]
+           (run-val "[{:a 5 :b 2} {:a 1 :b 2}] | ? (> :a (if (> :b 1) 3 0))"))))
+  (testing "unit literal rewrite preserves BigDecimal M literals"
+    (is (= 10M (run-val "(+ 10M 0)"))))
+  (testing "highlighter does not treat Clojure quote ' as a string delimiter"
+    (let [sp (highlight/spans "(list 'a (inc 1))" -1)]
+      (is (some (fn [[s e sgr]] (and (= s 9) (= e 10) (= sgr "\u001b[35m"))) sp)))
+    (let [sp (highlight/spans "(list 'a (inc 1))" 15)]
+      (is (some (fn [[s e sgr]] (and (= s 9) (= e 10) (= sgr "\u001b[1;7m"))) sp))))
+  (testing "explore access-path handles string map keys"
+    (let [s0 (explore/init-state [{"foo bar" 42}] "*1")]
+      (is (= "(-> *1 (nth 0) (get \"foo bar\"))" (explore/access-path s0))))
+    (let [s0 (explore/init-state {"foo" 1} "*1")]
+      (is (= "(get-in *1 [\"foo\"])" (explore/access-path s0))))))
 
 (deftest zero-copy-flat-ipc
   (when (ipc/flat-available?)
@@ -179,9 +201,14 @@
       (is (integer? fd))
       (is (= payload (ipc/read-fd fd))))
     ;; End-to-end zero-copy IPC across a child fastbb process via CLJSH_DATA_FD & CLJSH_OUT_FD
-    (let [fbb "/home/engstrand/projects/fastbb/build/fbb"]
-      (when (fs/exists? fbb)
+    (let [fbb (or (System/getenv "FASTBB_BIN")
+                  (let [bb-path (some-> (fs/which "bb") str)]
+                    (when (and bb-path (find-ns 'fastbb.flat)) bb-path)))]
+      (when (and fbb (fs/exists? fbb))
         (let [cmd (str "[{:x 10} {:x 20} {:x 30}] | " fbb
                        " -e '(let [in (fastbb.flat/read-fd (parse-long (System/getenv \"CLJSH_DATA_FD\")))] (fastbb.flat/write-fd (parse-long (System/getenv \"CLJSH_OUT_FD\")) (mapv #(update % :x inc) in)))'"
                        " | sum :x")]
-          (is (= 63 (run-val cmd))))))))
+          (is (= 63 (run-val cmd))))
+        ;; Large stdout (>64 KB) from a flat-capable child that ignores CLJSH_OUT_FD must not deadlock
+        (let [big-cmd (str fbb " -e '(dotimes [i 3000] (println (str \"line-\" i \"-\" (apply str (repeat 30 \"x\")))))' | count")]
+          (is (= 3000 (run-val big-cmd))))))))

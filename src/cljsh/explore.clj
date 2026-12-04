@@ -75,6 +75,14 @@
         i (dec (count s))]
     (assoc st :stack (assoc s i (apply f (nth s i) args)))))
 
+(defn- path-step-str
+  "Formats one threading step for `->`: keywords and list forms stay as-is,
+  while non-IFn map keys (strings, numbers, etc.) wrap in `(get k)`."
+  [step]
+  (if (or (keyword? step) (seq? step))
+    (pr-str step)
+    (pr-str (list 'get step))))
+
 (defn access-path
   "Builds the exact Clojure expression reaching the currently focused cell or
   frame from the root (e.g. `(-> *1 (nth 3) :size)` or `(get-in *1 [:a :b])`)."
@@ -96,8 +104,8 @@
                         nil))))]
     (cond
       (empty? steps) root
-      (every? keyword? steps) (str "(get-in " root " " (pr-str steps) ")")
-      :else (str "(-> " root " " (str/join " " (map pr-str steps)) ")"))))
+      (every? #(not (seq? %)) steps) (str "(get-in " root " " (pr-str steps) ")")
+      :else (str "(-> " root " " (str/join " " (map path-step-str steps)) ")"))))
 
 (defn- drill-down [st]
   (let [cur (cur-frame st)
@@ -251,6 +259,48 @@
 
 ;; ------------------------------------------------------------ interactive loop
 
+(defn- read-utf8-char [^java.io.InputStream in b0]
+  (let [need (cond (< b0 0x80) 1
+                   (= 0xc0 (bit-and b0 0xe0)) 2
+                   (= 0xe0 (bit-and b0 0xf0)) 3
+                   (= 0xf0 (bit-and b0 0xf8)) 4
+                   :else 1)]
+    (if (= need 1)
+      (str (char b0))
+      (let [bs (byte-array need)]
+        (aset-byte bs 0 (unchecked-byte b0))
+        (loop [i 1]
+          (when (< i need)
+            (let [b (.read in)]
+              (when (>= b 0)
+                (aset-byte bs i (unchecked-byte b))
+                (recur (inc i))))))
+        (String. bs "UTF-8")))))
+
+(defn- decode-csi [^java.io.InputStream in]
+  ;; Read full CSI parameter/intermediate bytes until final byte in 0x40..0x7E
+  ;; so multi-byte sequences never leave trailing bytes in stdin.
+  (let [sb (StringBuilder.)]
+    (loop [n 0]
+      (if (>= n 32)
+        :ignore
+        (let [b (.read in)]
+          (cond
+            (< b 0) :esc
+            (and (>= b 0x40) (<= b 0x7e))
+            (do (.append sb (char b))
+                (case (str sb)
+                  "A" :up
+                  "B" :down
+                  "C" :right
+                  "D" :left
+                  "5~" :pgup
+                  "6~" :pgdn
+                  :ignore))
+            :else
+            (do (.append sb (char b))
+                (recur (inc n)))))))))
+
 (defn- decode-key [in]
   (let [b (.read ^java.io.InputStream in)]
     (cond
@@ -263,42 +313,36 @@
       (= b 27)
       (if (pos? (.available ^java.io.InputStream in))
         (let [b2 (.read ^java.io.InputStream in)]
-          (if (or (= b2 (int \[)) (= b2 (int \O)))
-            (let [b3 (.read ^java.io.InputStream in)]
-              (case (char b3)
-                \A :up
-                \B :down
-                \C :right
-                \D :left
-                \5 (do (when (pos? (.available ^java.io.InputStream in)) (.read ^java.io.InputStream in)) :pgup)
-                \6 (do (when (pos? (.available ^java.io.InputStream in)) (.read ^java.io.InputStream in)) :pgdn)
-                :esc))
-            :esc))
+          (cond
+            (= b2 (int \[)) (decode-csi in)
+            (= b2 (int \O)) (let [b3 (.read ^java.io.InputStream in)]
+                              (case (char b3)
+                                \A :up \B :down \C :right \D :left :ignore))
+            :else :esc))
         :esc)
-      :else (str (char b)))))
+      :else (read-utf8-char in b))))
 
 (defn explore
   "Interactive TUI explorer for value v (defaults to *1). Returns the yanked
   access path string when exiting with `y`, or nil on quit."
   ([] (explore (some-> (ns-resolve (the-ns 'user) '*1) deref)))
   ([v]
-   (let [v (if (string? v) (some-> (ns-resolve (the-ns 'user) '*1) deref) v)]
-     (if (nil? v)
-       (do (println "explore: nothing to explore (*1 is nil)") nil)
-       (do
-         (term/raw!)
-         (term/emit! "\u001b[?1049h\u001b[?25l")
-         (try
-           (loop [st (init-state v "*1")]
-             (let [[w h] (term/size)
-                   w (if (pos? w) w 100)
-                   h (if (pos? h) h 30)]
-               (term/emit! (render-frame st w h))
-               (let [k (decode-key System/in)
-                     nx (step-key st k (max 1 (- h 5)))]
-                 (if-let [[kind payload] (:done nx)]
-                   (when (= kind :yank) payload)
-                   (recur nx)))))
-           (finally
-             (term/emit! "\u001b[?25h\u001b[?1049l")
-             (term/restore!))))))))
+   (if (nil? v)
+     (do (println "explore: nothing to explore (*1 is nil)") nil)
+     (do
+       (term/raw!)
+       (term/emit! "\u001b[?1049h\u001b[?25l")
+       (try
+         (loop [st (init-state v "*1")]
+           (let [[w h] (term/size)
+                 w (if (pos? w) w 100)
+                 h (if (pos? h) h 30)]
+             (term/emit! (render-frame st w h))
+             (let [k (decode-key System/in)
+                   nx (step-key st k (max 1 (- h 5)))]
+               (if-let [[kind payload] (:done nx)]
+                 (when (= kind :yank) payload)
+                 (recur nx)))))
+         (finally
+           (term/emit! "\u001b[?25h\u001b[?1049l")
+           (term/restore!)))))))

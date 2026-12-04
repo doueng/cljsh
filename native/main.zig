@@ -20,12 +20,15 @@ fn keymapEdnF(args: []Value) E!Value {
 
 fn termSizeF(args: []Value) E!Value {
     if (args.len != 0) return api.err.throwf(.ArityException, "Wrong number of args ({d}) passed to: cljsh.native/term-size", .{args.len});
-    var ws: posix.winsize = .{ .row = 0, .col = 0, .xpixel = 0, .ypixel = 0 };
-    const rc = std.os.linux.ioctl(0, std.os.linux.T.IOCGWINSZ, @intFromPtr(&ws));
-    if (rc != 0 or ws.col == 0) {
-        return api.coll.vectorFrom(&.{ Value.makeFix(0), Value.makeFix(0) });
+    const fds = [_]posix.fd_t{ 0, 1, 2 };
+    for (fds) |fd| {
+        var ws: posix.winsize = .{ .row = 0, .col = 0, .xpixel = 0, .ypixel = 0 };
+        const rc = std.os.linux.ioctl(fd, std.os.linux.T.IOCGWINSZ, @intFromPtr(&ws));
+        if (rc == 0 and ws.col > 0) {
+            return api.coll.vectorFrom(&.{ Value.makeFix(ws.col), Value.makeFix(ws.row) });
+        }
     }
-    return api.coll.vectorFrom(&.{ Value.makeFix(ws.col), Value.makeFix(ws.row) });
+    return api.coll.vectorFrom(&.{ Value.makeFix(0), Value.makeFix(0) });
 }
 
 fn readProcFile(path: []const u8, buf: []u8) ?[]const u8 {
@@ -178,10 +181,14 @@ fn cljshMain(args: []const [:0]const u8) anyerror!void {
     try api.rt.ensureLoaded(main_ns);
     const v = api.ns.data(main_ns).mappings.get(try api.ns.intern(null, "-main")) orelse return error.MissingMain;
     const f = try api.eval.deref(v.as(api.value.Var));
-    var vals: [128]Value = undefined;
-    const n = @min(args.len, vals.len);
-    for (args[0..n], 0..) |a, i| vals[i] = try api.str.fromBytes(a);
-    _ = try api.eval.call(f, vals[0..n]);
+    var stack_vals: [128]Value = undefined;
+    const vals: []Value = if (args.len <= stack_vals.len)
+        stack_vals[0..args.len]
+    else
+        try std.heap.page_allocator.alloc(Value, args.len);
+    defer if (args.len > stack_vals.len) std.heap.page_allocator.free(vals);
+    for (args, 0..) |a, i| vals[i] = try api.str.fromBytes(a);
+    _ = try api.eval.call(f, vals);
 }
 
 pub fn main() !void {

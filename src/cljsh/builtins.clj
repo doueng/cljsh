@@ -51,8 +51,8 @@
                     [(parse-long gid) n]))))
 
 (defn- parallel-ls-entries [abs prefix all? long?]
+  ;; fastbb.parallel/dir-stat already returns entries sorted by :name.
   (let [raw (@fastbb-dir-stat abs (boolean all?))
-        sorted (sort-by :name raw)
         u-map (when long? @uid-names)
         g-map (when long? @gid-names)]
     (map (fn [m]
@@ -66,7 +66,7 @@
                long? (assoc :user (get u-map (:uid m) (str (:uid m)))
                             :group (get g-map (:gid m) (str (:gid m))))
                (:target m) (assoc :target (:target m)))))
-         sorted)))
+         raw)))
 
 (defn ls
   "Lists directories (default the working directory) as a lazy seq of maps,
