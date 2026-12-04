@@ -165,8 +165,8 @@
    :history history-lines
    :history-now history-now
    :search-fn (fn [pat] (history-search pat @st/cwd))
-   :spans (fn [buf cur] (when (some-> @preloaded realized?) (highlight-spans buf cur)))
-   :schema-hint (fn [buf cur] (when (some-> @preloaded realized?) (highlight-schema-hint buf cur)))
+   :spans (fn [buf cur] (when (and @st/prompt-highlight? (some-> @preloaded realized?)) (highlight-spans buf cur)))
+   :schema-hint (fn [buf cur] (when (and @st/prompt-highlight? (some-> @preloaded realized?)) (highlight-schema-hint buf cur)))
    :preview (fn [buf width] (when (some-> @preloaded realized?) (preview-lines buf width)))
    :complete complete
    :edit-state edit-state

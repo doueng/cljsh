@@ -26,9 +26,11 @@
   Ctrl+C, Ctrl+Z or Ctrl+\\, no flow control, CR not turned into NL. Output
   processing stays on."
   []
-  (let [s (or @saved-attrs (reset! saved-attrs (ffi/alloc (ffi/global-arena) 64)))
-        _ (c "tcgetattr" [:int :pointer] :int 0 s)
-        t (or @raw-attrs (reset! raw-attrs (ffi/alloc (ffi/global-arena) 64)))]
+  (when-not @saved-attrs
+    (let [s (ffi/alloc (ffi/global-arena) 64)]
+      (when (zero? (c "tcgetattr" [:int :pointer] :int 0 s))
+        (reset! saved-attrs s))))
+  (let [t (or @raw-attrs (reset! raw-attrs (ffi/alloc (ffi/global-arena) 64)))]
     (when (zero? (c "tcgetattr" [:int :pointer] :int 0 t))
       (ffi/write t :int (bit-and-not (ffi/read t :int 0) (bit-or ICRNL INLCR IXON)) 0)
       (ffi/write t :int (bit-and-not (ffi/read t :int 12) (bit-or ISIG ICANON ECHO IEXTEN)) 12)

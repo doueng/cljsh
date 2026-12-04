@@ -28,6 +28,7 @@
 (defonce prompt-fn (atom nil))      ; user prompt: (fn [] string)
 (def default-prompt-symbol "λ")   ; built in; set-prompt-symbol! overrides it
 (defonce prompt-symbol (atom default-prompt-symbol)) ; the symbol that leads the default prompt
+(defonce prompt-highlight? (atom false)) ; opt-in live syntax highlighting and schema hints (plain prompt by default)
 (defonce dirs (atom {:back [] :fwd []})) ; folder history (cljsh.dirs)
 (defonce keymap (atom nil))         ; a future of cljsh.keymap/prepare, started by main
 
